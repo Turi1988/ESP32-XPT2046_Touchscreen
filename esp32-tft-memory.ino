@@ -266,15 +266,18 @@ void memory_touch_behandeln() {
     memory_erste_auswahl = -1;
     memory_zweite_auswahl = -1;
     memory_kopfzeile_zeichnen();
+    led_fx_success();
 
     if (memory_alle_gefunden()) {
       memory_phase = MEMORY_PHASE_ENDE;
       memory_endanzeige_zeichnen();
+      led_fx_win();
     }
   } else {
     // kein Treffer: kurz warten, dann beide verdecken und Spieler wechseln
     memory_wartet_auf_verdecken = true;
     memory_wartezeit_start = millis();
+    led_fx_flash(180, 40, 20, 300);
   }
 }
 

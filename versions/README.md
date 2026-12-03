@@ -1,6 +1,6 @@
 # ESP32 TFT – Versionenübersicht
 
-Dieses Archiv ergänzt das bestehende Repository um die vollständigen Firmware-Stände aus `esp32-tft.zip`. Jeder Stand liegt in einem eigenen Ordner, dessen Name zum Hauptsketch passt. So bleibt jede Version separat in der Arduino-IDE öffnbar.
+Dieses Archiv enthält die verfügbaren vollständigen Firmware-Snapshots aus `esp32-tft.zip`. Jeder Stand liegt in einem eigenen, mit dem Hauptsketch benannten Ordner und lässt sich separat in der Arduino-IDE öffnen. Die aktuelle Version **V2.5** ist zusätzlich in den Repository-Stamm übernommen; die Archivkopie bleibt als nachvollziehbarer Snapshot erhalten. Der zuvor im Stamm gezeigte Stand **V1.4** ist bereits hier archiviert.
 
 ## Enthaltene Stände
 
@@ -18,7 +18,7 @@ Dieses Archiv ergänzt das bestehende Repository um die vollständigen Firmware-
 | V2.2 | `esp32_tft_main_V2.2.ino` | Zentrale Pin-Konfiguration. |
 | V2.3 | `esp32_tft_main_V2.3.ino` | WLED-Integration. |
 | V2.4 | `esp32_tft_main_V2.4.ino` | Web-Oberfläche, SD-Dateibrowser und LED-Layout laut Changelog. |
-| V2.5 | `esp32_tft_main_V2.5.ino` | Neuester vollständiger Hauptsketch im Archiv; ergänzt ein Icon-Modul. Die mitgelieferte README nennt noch V2.4, deshalb ist der Versionsname hier am Hauptsketch ausgerichtet. |
+| V2.5 | `esp32_tft_main_V2.5.ino` | Neuester Hauptsketch im Archiv; dunkles Oberflächendesign, Icons, Statusleisten-Überarbeitung und robusterer SD-Start. Die mitgelieferte README nennt noch V2.4. |
 
 Die Beschreibungen stammen aus Dateinamen, Moduländerungen und den mitgelieferten README-/Changelog-Dateien. V1.2 und V1.3 erscheinen zwar als Ordnernamen im ZIP, enthalten dort aber keinen vollständigen Hauptsketch und werden daher nicht als vollständige Code-Stände aufgeführt.
 
@@ -33,4 +33,3 @@ Beispiel: `versions/esp32_tft_main_V2.5/esp32_tft_main_V2.5.ino`
 Dateien namens `secrets.h` aus dem Archiv wurden ausgelassen, da sie echte WLAN-/Home-Assistant-Werte enthalten. Als Vorlage liegt `secrets_example.h` in den jeweiligen Versionen. Kopiere diese lokal zu `secrets.h` und trage dort deine Werte ein. `secrets.h` wird durch die Repository-Regeln ignoriert.
 
 Verschachtelte Backup-Kopien, IDE-Metadaten und Highscore-/Laufzeitdaten wurden nicht als weitere Versionen übernommen. Die Übersicht enthält die 13 eindeutigen vollständigen Hauptsketch-Stände aus dem ZIP.
-

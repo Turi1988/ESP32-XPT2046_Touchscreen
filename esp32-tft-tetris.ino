@@ -2,543 +2,613 @@
 //  SPIEL: TETRIS (spiel_aktiv == SPIEL_TETRIS)
 //  Eigene Datei: esp32-tft-tetris.ino
 //
-//  Klassisches Tetris mit:
-//  - 10x20 Spielfeld
-//  - 7 verschiedene Tetrominoes (I, O, T, S, Z, J, L)
-//  - Highscore-Speicherung auf SD-Karte
-//  - Echtzeit-Spielablauf mit Gravity
-//  - Reihen-Erkennung und Löschen
+//  Klassisches Tetris:
+//  - 10x18 Spielfeld (passend zu 240px Hoehe)
+//  - 7 Tetrominoes (I, O, T, S, Z, J, L)
+//  - Highscore auf SD-Karte
+//  - Gravity + Reihen loeschen
+//  Touch: links=links, rechts=rechts, mitte=drehen, unten=Soft-Drop
 // ============================================================================
 
-// ============================================================================
-//  KONSTANTEN UND DEFINITIONEN
-// ============================================================================
-
+// Layout fuer 320x240 (Rotation 1):
+// Header 22px + Feld 18*11=198 + kleiner Rand = passt in 240px
+// Spielfeld mittig, Info-Spalte rechts daneben
 #define TETRIS_BREITE        10
-#define TETRIS_HOEHE         20
-#define TETRIS_ZELLENGR      16
+#define TETRIS_HOEHE         18
+#define TETRIS_ZELLENGR      11
 
-#define TETRIS_FELD_X        ((SCREEN_W - (TETRIS_BREITE * TETRIS_ZELLENGR)) / 2)
-#define TETRIS_FELD_Y        (HEADER_HOEHE + 26)
+#define TETRIS_FELD_W        (TETRIS_BREITE * TETRIS_ZELLENGR)
+#define TETRIS_INFO_W        90
+// Feld + Abstand + Info-Spalte, dann horizontal zentrieren
+#define TETRIS_FELD_X        ((SCREEN_W - (TETRIS_FELD_W + 10 + TETRIS_INFO_W)) / 2)
+#define TETRIS_FELD_Y        (HEADER_HOEHE + 2)
 
-#define TETRIS_PREVIEW_X     (TETRIS_FELD_X + TETRIS_BREITE * TETRIS_ZELLENGR + 12)
-#define TETRIS_PREVIEW_Y     (HEADER_HOEHE + 30)
+#define TETRIS_PREVIEW_X     (TETRIS_FELD_X + TETRIS_FELD_W + 10)
+#define TETRIS_PREVIEW_Y     (HEADER_HOEHE + 48)
 
-#define TETRIS_PHASE_SPIEL   0
-#define TETRIS_PHASE_PAUSE   1
+#define TETRIS_PHASE_MENU    0
+#define TETRIS_PHASE_SPIEL   1
 #define TETRIS_PHASE_ENDE    2
+#define TETRIS_PHASE_HS      3
+#define TETRIS_PHASE_PAUSE   4
 
-#define TETRIS_GRAVITY_START 800   // ms, je Stufe -20ms schneller
+#define TETRIS_GRAVITY_START 700
 #define TETRIS_GRAVITY_MIN   80
 
+// Startgeschwindigkeit: 0=Langsam 1=Normal 2=Schnell
+static int tetris_start_speed = 1;
+static const unsigned long TETRIS_SPEED_MS[3] = { 1000, 700, 400 };
+
+// Pause-Button in der Info-Spalte, unter Score/Level/Lines
+#define TETRIS_PAUSE_W   44
+#define TETRIS_PAUSE_H   22
+#define TETRIS_PAUSE_X   (TETRIS_PREVIEW_X + 4)
+#define TETRIS_PAUSE_Y   (TETRIS_PREVIEW_Y + 100)
+
 static const char* TETRIS_HS_DATEI = "/tetris_hs.txt";
-#define TETRIS_MAX_SCORES    10
+#define TETRIS_MAX_SCORES    8
 
-// ============================================================================
-//  FARBEN
-// ============================================================================
+// Farben
+#define FARBE_TETRIS_BG      tft.color565(10, 15, 25)
+#define FARBE_TETRIS_BRETT   tft.color565(20, 25, 40)
+#define FARBE_TETRIS_GRID    tft.color565(35, 40, 55)
+#define FARBE_TETRIS_I       tft.color565(0, 220, 220)
+#define FARBE_TETRIS_O       tft.color565(220, 220, 0)
+#define FARBE_TETRIS_T       tft.color565(160, 0, 220)
+#define FARBE_TETRIS_S       tft.color565(0, 220, 0)
+#define FARBE_TETRIS_Z       tft.color565(220, 0, 0)
+#define FARBE_TETRIS_J       tft.color565(0, 60, 220)
+#define FARBE_TETRIS_L       tft.color565(220, 140, 0)
+#define FARBE_TETRIS_TEXT    tft.color565(200, 200, 210)
+#define FARBE_TETRIS_AKTIV   tft.color565(255, 255, 255)
 
-#define FARBE_TETRIS_HINTERGRUND   tft.color565(10, 15, 25)
-#define FARBE_TETRIS_BRETT         tft.color565(20, 25, 40)
-#define FARBE_TETRIS_GRID          tft.color565(30, 35, 50)
-#define FARBE_TETRIS_I             tft.color565(0, 240, 240)      // Cyan
-#define FARBE_TETRIS_O             tft.color565(240, 240, 0)      // Gelb
-#define FARBE_TETRIS_T             tft.color565(160, 0, 240)      // Magenta
-#define FARBE_TETRIS_S             tft.color565(0, 240, 0)        // Gruen
-#define FARBE_TETRIS_Z             tft.color565(240, 0, 0)        // Rot
-#define FARBE_TETRIS_J             tft.color565(0, 0, 240)        // Blau
-#define FARBE_TETRIS_L             tft.color565(240, 160, 0)      // Orange
-#define FARBE_TETRIS_TEXT          tft.color565(200, 200, 200)
-#define FARBE_TETRIS_TEXT_AKTIV    tft.color565(255, 255, 255)
-
-// ============================================================================
-//  TETROMINOE-STRUKTUREN
-// ============================================================================
-
-#define TETRIS_ARTEN 7
-
-struct TetrominoeForm {
-  int blöcke[4][2];   // 4 Blöcke, je x,y relativ zum Pivot
-  uint16_t farbe;
-};
-
-const TetrominoeForm tetris_formen[TETRIS_ARTEN] = {
+// Formen: 4 Bloecke relativ zum Pivot (x,y), 4 Rotationen
+// Format: [art][rotation][block][0=x/1=y]
+static const int8_t tetris_formen[7][4][4][2] = {
   // I
-  { { {0,0}, {1,0}, {2,0}, {3,0} }, FARBE_TETRIS_I },
+  {{{0,1},{1,1},{2,1},{3,1}}, {{2,0},{2,1},{2,2},{2,3}},
+   {{0,2},{1,2},{2,2},{3,2}}, {{1,0},{1,1},{1,2},{1,3}}},
   // O
-  { { {0,0}, {1,0}, {0,1}, {1,1} }, FARBE_TETRIS_O },
+  {{{1,0},{2,0},{1,1},{2,1}}, {{1,0},{2,0},{1,1},{2,1}},
+   {{1,0},{2,0},{1,1},{2,1}}, {{1,0},{2,0},{1,1},{2,1}}},
   // T
-  { { {0,1}, {1,0}, {1,1}, {2,1} }, FARBE_TETRIS_T },
+  {{{1,0},{0,1},{1,1},{2,1}}, {{1,0},{1,1},{2,1},{1,2}},
+   {{0,1},{1,1},{2,1},{1,2}}, {{1,0},{0,1},{1,1},{1,2}}},
   // S
-  { { {1,0}, {2,0}, {0,1}, {1,1} }, FARBE_TETRIS_S },
+  {{{1,0},{2,0},{0,1},{1,1}}, {{1,0},{1,1},{2,1},{2,2}},
+   {{1,1},{2,1},{0,2},{1,2}}, {{0,0},{0,1},{1,1},{1,2}}},
   // Z
-  { { {0,0}, {1,0}, {1,1}, {2,1} }, FARBE_TETRIS_Z },
+  {{{0,0},{1,0},{1,1},{2,1}}, {{2,0},{1,1},{2,1},{1,2}},
+   {{0,1},{1,1},{1,2},{2,2}}, {{1,0},{0,1},{1,1},{0,2}}},
   // J
-  { { {0,0}, {0,1}, {1,1}, {2,1} }, FARBE_TETRIS_J },
+  {{{0,0},{0,1},{1,1},{2,1}}, {{1,0},{2,0},{1,1},{1,2}},
+   {{0,1},{1,1},{2,1},{2,2}}, {{1,0},{1,1},{0,2},{1,2}}},
   // L
-  { { {2,0}, {0,1}, {1,1}, {2,1} }, FARBE_TETRIS_L }
+  {{{2,0},{0,1},{1,1},{2,1}}, {{1,0},{1,1},{1,2},{2,2}},
+   {{0,1},{1,1},{2,1},{0,2}}, {{0,0},{1,0},{1,1},{1,2}}}
 };
 
-// ============================================================================
-//  GAME-STATE
-// ============================================================================
-
-int tetris_spielfeld[TETRIS_BREITE][TETRIS_HOEHE];  // 0=leer, 1-7=Tetrominoe
-int tetris_farben[TETRIS_BREITE][TETRIS_HOEHE];     // Farben der Zellen
-
-struct TetrisTetrominoe {
-  int art;          // 0-6
-  int x, y;         // Position des Pivot
-  int rotation;     // 0-3 (für komplexere Rotationen)
+static const uint16_t tetris_farben_art[7] = {
+  FARBE_TETRIS_I, FARBE_TETRIS_O, FARBE_TETRIS_T,
+  FARBE_TETRIS_S, FARBE_TETRIS_Z, FARBE_TETRIS_J, FARBE_TETRIS_L
 };
 
-TetrisTetrominoe tetris_aktuell;
-TetrisTetrominoe tetris_vorschau;
+// Spielfeld: 0=leer, 1-7=Art
+// (Struct TetrisStein / TetrisHS liegen im Hauptfile wegen Arduino-Prototypen)
+int tetris_feld[TETRIS_BREITE][TETRIS_HOEHE];
+uint16_t tetris_zellfarbe[TETRIS_BREITE][TETRIS_HOEHE];
+
+TetrisStein tetris_akt;
+TetrisStein tetris_next;
 
 int tetris_score = 0;
 int tetris_level = 1;
-int tetris_reihen = 0;
-int tetris_phase = TETRIS_PHASE_SPIEL;
+int tetris_lines = 0;
+int tetris_phase = TETRIS_PHASE_MENU;
 
-unsigned long tetris_letzte_gravity = 0;
-unsigned long tetris_gravity_ms = TETRIS_GRAVITY_START;
+unsigned long tetris_last_grav = 0;
+unsigned long tetris_grav_ms = TETRIS_GRAVITY_START;
+unsigned long tetris_last_touch = 0;
 
-struct TetrisHighscore {
-  int punkte;
-  char name[16];
-  char datum[20];
-};
+TetrisHS tetris_hs[TETRIS_MAX_SCORES];
+int tetris_hs_n = 0;
 
-TetrisHighscore tetris_highscores[TETRIS_MAX_SCORES];
-int tetris_hs_anzahl = 0;
-
-// ============================================================================
-//  HIGHSCORE-FUNKTIONEN
-// ============================================================================
-
+// ----------------------------------------------------------------------------
+//  Highscore
+// ----------------------------------------------------------------------------
 void tetris_hs_laden() {
-  tetris_hs_anzahl = 0;
+  tetris_hs_n = 0;
   if (!sd_stand.mount_ok) return;
-
   sd_bus_sichern();
-  File datei = SD.open(TETRIS_HS_DATEI, FILE_READ);
-  if (!datei) {
-    sd_bus_freigeben();
-    return;
-  }
-
-  while (datei.available() && tetris_hs_anzahl < TETRIS_MAX_SCORES) {
-    String zeile = datei.readStringUntil('\n');
-    zeile.trim();
-    if (zeile.length() == 0) continue;
-
-    int komma1 = zeile.indexOf(',');
-    int komma2 = zeile.indexOf(',', komma1 + 1);
-
-    if (komma1 > 0 && komma2 > komma1) {
-      String punkte_str = zeile.substring(0, komma1);
-      String name_str = zeile.substring(komma1 + 1, komma2);
-      String datum_str = zeile.substring(komma2 + 1);
-
-      TetrisHighscore &hs = tetris_highscores[tetris_hs_anzahl];
-      hs.punkte = punkte_str.toInt();
-      strncpy(hs.name, name_str.c_str(), sizeof(hs.name) - 1);
-      hs.name[sizeof(hs.name) - 1] = '\0';
-      strncpy(hs.datum, datum_str.c_str(), sizeof(hs.datum) - 1);
-      hs.datum[sizeof(hs.datum) - 1] = '\0';
-      tetris_hs_anzahl++;
+  File f = SD.open(TETRIS_HS_DATEI, FILE_READ);
+  if (!f) { sd_bus_freigeben(); return; }
+  while (f.available() && tetris_hs_n < TETRIS_MAX_SCORES) {
+    String z = f.readStringUntil('\n');
+    z.trim();
+    if (z.length() == 0) continue;
+    int k = z.indexOf(',');
+    if (k > 0) {
+      tetris_hs[tetris_hs_n].punkte = z.substring(0, k).toInt();
+      String d = z.substring(k + 1);
+      d.toCharArray(tetris_hs[tetris_hs_n].datum, sizeof(tetris_hs[0].datum));
+      tetris_hs_n++;
     }
   }
-  datei.close();
+  f.close();
   sd_bus_freigeben();
 }
 
 void tetris_hs_speichern() {
   if (!sd_stand.mount_ok) return;
-
   sd_bus_sichern();
-  File datei = SD.open(TETRIS_HS_DATEI, FILE_WRITE);
-  if (!datei) {
-    sd_bus_freigeben();
-    return;
+  File f = SD.open(TETRIS_HS_DATEI, FILE_WRITE);
+  if (!f) { sd_bus_freigeben(); return; }
+  for (int i = 0; i < tetris_hs_n; i++) {
+    f.print(tetris_hs[i].punkte);
+    f.print(',');
+    f.println(tetris_hs[i].datum);
   }
-
-  for (int i = 0; i < tetris_hs_anzahl; i++) {
-    datei.print(tetris_highscores[i].punkte);
-    datei.print(",");
-    datei.print(tetris_highscores[i].name);
-    datei.print(",");
-    datei.println(tetris_highscores[i].datum);
-  }
-
-  datei.close();
+  f.close();
   sd_bus_freigeben();
 }
 
-int tetris_hs_platz_finden(int punkte) {
-  for (int i = 0; i < tetris_hs_anzahl; i++) {
-    if (punkte > tetris_highscores[i].punkte) return i;
+void tetris_hs_eintragen(int punkte) {
+  int platz = tetris_hs_n;
+  for (int i = 0; i < tetris_hs_n; i++) {
+    if (punkte > tetris_hs[i].punkte) { platz = i; break; }
   }
-  return (tetris_hs_anzahl < TETRIS_MAX_SCORES) ? tetris_hs_anzahl : -1;
-}
-
-void tetris_hs_neuer_eintrag(int punkte) {
-  int platz = tetris_hs_platz_finden(punkte);
-  if (platz == -1) return;
-
-  if (tetris_hs_anzahl < TETRIS_MAX_SCORES) {
-    tetris_hs_anzahl++;
-  }
-
-  for (int i = tetris_hs_anzahl - 1; i > platz; i--) {
-    tetris_highscores[i] = tetris_highscores[i - 1];
-  }
-
-  tetris_highscores[platz].punkte = punkte;
-  strncpy(tetris_highscores[platz].name, "Player", sizeof(tetris_highscores[platz].name) - 1);
-
+  if (platz >= TETRIS_MAX_SCORES) return;
+  if (tetris_hs_n < TETRIS_MAX_SCORES) tetris_hs_n++;
+  for (int i = tetris_hs_n - 1; i > platz; i--) tetris_hs[i] = tetris_hs[i - 1];
+  tetris_hs[platz].punkte = punkte;
   time_t jetzt = time(nullptr);
   struct tm *lt = localtime(&jetzt);
-  strftime(tetris_highscores[platz].datum, sizeof(tetris_highscores[platz].datum),
-           "%d.%m.%Y %H:%M", lt);
-
+  strftime(tetris_hs[platz].datum, sizeof(tetris_hs[0].datum), "%d.%m.%Y %H:%M", lt);
   tetris_hs_speichern();
 }
 
-// ============================================================================
-//  SPIELFELD-OPERATIONEN
-// ============================================================================
-
-void tetris_spielfeld_clearen() {
-  for (int x = 0; x < TETRIS_BREITE; x++) {
+// ----------------------------------------------------------------------------
+//  Spielfeld-Logik
+// ----------------------------------------------------------------------------
+void tetris_feld_leeren() {
+  for (int x = 0; x < TETRIS_BREITE; x++)
     for (int y = 0; y < TETRIS_HOEHE; y++) {
-      tetris_spielfeld[x][y] = 0;
-      tetris_farben[x][y] = 0;
+      tetris_feld[x][y] = 0;
+      tetris_zellfarbe[x][y] = 0;
     }
-  }
 }
 
-bool tetris_kollision_pruefe(const TetrisTetrominoe &t, int offset_x = 0, int offset_y = 0) {
-  const TetrominoeForm &form = tetris_formen[t.art];
+bool tetris_kollision(const TetrisStein &s, int ox = 0, int oy = 0, int orot = -1) {
+  int r = (orot < 0) ? s.rot : orot;
   for (int i = 0; i < 4; i++) {
-    int bx = t.x + form.blöcke[i][0] + offset_x;
-    int by = t.y + form.blöcke[i][1] + offset_y;
-
-    if (bx < 0 || bx >= TETRIS_BREITE || by < 0 || by >= TETRIS_HOEHE) return true;
-    if (tetris_spielfeld[bx][by] != 0) return true;
+    int bx = s.x + tetris_formen[s.art][r][i][0] + ox;
+    int by = s.y + tetris_formen[s.art][r][i][1] + oy;
+    if (bx < 0 || bx >= TETRIS_BREITE || by >= TETRIS_HOEHE) return true;
+    if (by >= 0 && tetris_feld[bx][by] != 0) return true;
   }
   return false;
 }
 
-void tetris_tetrominoe_ablegen(const TetrisTetrominoe &t) {
-  const TetrominoeForm &form = tetris_formen[t.art];
-  uint16_t farbe = form.farbe;
-
+void tetris_ablegen(const TetrisStein &s) {
   for (int i = 0; i < 4; i++) {
-    int bx = t.x + form.blöcke[i][0];
-    int by = t.y + form.blöcke[i][1];
-
+    int bx = s.x + tetris_formen[s.art][s.rot][i][0];
+    int by = s.y + tetris_formen[s.art][s.rot][i][1];
     if (bx >= 0 && bx < TETRIS_BREITE && by >= 0 && by < TETRIS_HOEHE) {
-      tetris_spielfeld[bx][by] = t.art + 1;
-      tetris_farben[bx][by] = farbe;
+      tetris_feld[bx][by] = s.art + 1;
+      tetris_zellfarbe[bx][by] = tetris_farben_art[s.art];
     }
   }
 }
 
-int tetris_volle_reihen_loeschen() {
-  int loescht = 0;
-
+int tetris_reihen_loeschen() {
+  int geloescht = 0;
   for (int y = TETRIS_HOEHE - 1; y >= 0; y--) {
     bool voll = true;
     for (int x = 0; x < TETRIS_BREITE; x++) {
-      if (tetris_spielfeld[x][y] == 0) {
-        voll = false;
-        break;
-      }
+      if (tetris_feld[x][y] == 0) { voll = false; break; }
     }
-
     if (voll) {
-      loescht++;
-      for (int yy = y; yy > 0; yy--) {
+      geloescht++;
+      for (int yy = y; yy > 0; yy--)
         for (int x = 0; x < TETRIS_BREITE; x++) {
-          tetris_spielfeld[x][yy] = tetris_spielfeld[x][yy - 1];
-          tetris_farben[x][yy] = tetris_farben[x][yy - 1];
+          tetris_feld[x][yy] = tetris_feld[x][yy - 1];
+          tetris_zellfarbe[x][yy] = tetris_zellfarbe[x][yy - 1];
         }
-      }
       for (int x = 0; x < TETRIS_BREITE; x++) {
-        tetris_spielfeld[x][0] = 0;
-        tetris_farben[x][0] = 0;
+        tetris_feld[x][0] = 0;
+        tetris_zellfarbe[x][0] = 0;
       }
       y++;
     }
   }
-
-  if (loescht > 0) {
-    tetris_reihen += loescht;
-    int punkte_array[5] = { 0, 40, 100, 300, 1200 };
-    tetris_score += punkte_array[loescht] * tetris_level;
-    tetris_level = 1 + (tetris_reihen / 10);
-    tetris_gravity_ms = TETRIS_GRAVITY_START - (tetris_level - 1) * 20;
-    if (tetris_gravity_ms < TETRIS_GRAVITY_MIN) tetris_gravity_ms = TETRIS_GRAVITY_MIN;
+  if (geloescht > 0) {
+    static const int pkt[] = {0, 40, 100, 300, 1200};
+    tetris_lines += geloescht;
+    tetris_score += pkt[geloescht] * tetris_level;
+    int alt_level = tetris_level;
+    tetris_level = 1 + tetris_lines / 10;
+    unsigned long base = TETRIS_SPEED_MS[tetris_start_speed];
+    tetris_grav_ms = (base > (tetris_level - 1) * 35) ? base - (tetris_level - 1) * 35 : TETRIS_GRAVITY_MIN;
+    if (tetris_grav_ms < TETRIS_GRAVITY_MIN) tetris_grav_ms = TETRIS_GRAVITY_MIN;
+    // LED: Tetris / Mehrfachreihen
+    if (geloescht >= 4) led_fx_win();
+    else if (geloescht >= 2) led_fx_success();
+    else led_fx_flash(40, 180, 80, 250);
+    if (tetris_level > alt_level) led_fx_levelup();
   }
-
-  return loescht;
+  return geloescht;
 }
 
-// ============================================================================
-//  TETROMINOE-VERWALTUNG
-// ============================================================================
-
-void tetris_neues_tetrominoe() {
-  tetris_aktuell = tetris_vorschau;
-  tetris_aktuell.x = TETRIS_BREITE / 2;
-  tetris_aktuell.y = 0;
-  tetris_aktuell.rotation = 0;
-
-  tetris_vorschau.art = random(0, TETRIS_ARTEN);
-  tetris_vorschau.x = 0;
-  tetris_vorschau.y = 0;
-  tetris_vorschau.rotation = 0;
-
-  if (tetris_kollision_pruefe(tetris_aktuell)) {
+void tetris_neuer_stein() {
+  tetris_akt = tetris_next;
+  tetris_akt.x = 3;
+  tetris_akt.y = 0;
+  tetris_akt.rot = 0;
+  tetris_next.art = random(0, 7);
+  tetris_next.x = 0;
+  tetris_next.y = 0;
+  tetris_next.rot = 0;
+  if (tetris_kollision(tetris_akt)) {
     tetris_phase = TETRIS_PHASE_ENDE;
+    tetris_hs_eintragen(tetris_score);
+    led_fx_fail();
   }
 }
 
-// ============================================================================
-//  RENDERING-FUNKTIONEN
-// ============================================================================
-
-void tetris_zelle_zeichnen(int x, int y, uint16_t farbe, bool leer = false) {
+// ----------------------------------------------------------------------------
+//  Zeichnen
+// ----------------------------------------------------------------------------
+void tetris_zelle(int x, int y, uint16_t farbe, bool leer) {
   int px = TETRIS_FELD_X + x * TETRIS_ZELLENGR;
   int py = TETRIS_FELD_Y + y * TETRIS_ZELLENGR;
-
   if (leer) {
     tft.fillRect(px + 1, py + 1, TETRIS_ZELLENGR - 2, TETRIS_ZELLENGR - 2, FARBE_TETRIS_BRETT);
-    tft.drawRect(px, py, TETRIS_ZELLENGR, TETRIS_ZELLENGR, FARBE_TETRIS_GRID);
   } else {
     tft.fillRect(px + 1, py + 1, TETRIS_ZELLENGR - 2, TETRIS_ZELLENGR - 2, farbe);
-    tft.drawRect(px, py, TETRIS_ZELLENGR, TETRIS_ZELLENGR, FARBE_TETRIS_GRID);
   }
+  tft.drawRect(px, py, TETRIS_ZELLENGR, TETRIS_ZELLENGR, FARBE_TETRIS_GRID);
 }
 
-void tetris_spielfeld_zeichnen() {
+void tetris_feld_zeichnen() {
   tft.fillRoundRect(TETRIS_FELD_X - 2, TETRIS_FELD_Y - 2,
-                     TETRIS_BREITE * TETRIS_ZELLENGR + 4, TETRIS_HOEHE * TETRIS_ZELLENGR + 4,
-                     4, FARBE_TETRIS_BRETT);
-
-  for (int y = 0; y < TETRIS_HOEHE; y++) {
+                    TETRIS_BREITE * TETRIS_ZELLENGR + 4,
+                    TETRIS_HOEHE * TETRIS_ZELLENGR + 4, 3, FARBE_TETRIS_BRETT);
+  for (int y = 0; y < TETRIS_HOEHE; y++)
     for (int x = 0; x < TETRIS_BREITE; x++) {
-      if (tetris_spielfeld[x][y] == 0) {
-        tetris_zelle_zeichnen(x, y, 0, true);
-      } else {
-        tetris_zelle_zeichnen(x, y, tetris_farben[x][y], false);
-      }
+      if (tetris_feld[x][y] == 0)
+        tetris_zelle(x, y, 0, true);
+      else
+        tetris_zelle(x, y, tetris_zellfarbe[x][y], false);
     }
+}
+
+void tetris_stein_zeichnen(const TetrisStein &s, bool ghost = false) {
+  uint16_t f = ghost ? tft.color565(60, 60, 70) : tetris_farben_art[s.art];
+  for (int i = 0; i < 4; i++) {
+    int bx = s.x + tetris_formen[s.art][s.rot][i][0];
+    int by = s.y + tetris_formen[s.art][s.rot][i][1];
+    if (bx >= 0 && bx < TETRIS_BREITE && by >= 0 && by < TETRIS_HOEHE)
+      tetris_zelle(bx, by, f, false);
   }
 }
 
-void tetris_tetrominoe_zeichnen(const TetrisTetrominoe &t, bool ghost = false) {
-  const TetrominoeForm &form = tetris_formen[t.art];
-  uint16_t farbe = ghost ? tft.color565(80, 80, 80) : form.farbe;
-
+void tetris_stein_loeschen(const TetrisStein &s) {
   for (int i = 0; i < 4; i++) {
-    int bx = t.x + form.blöcke[i][0];
-    int by = t.y + form.blöcke[i][1];
-
-    if (bx >= 0 && bx < TETRIS_BREITE && by >= 0 && by < TETRIS_HOEHE) {
-      tetris_zelle_zeichnen(bx, by, farbe, false);
-    }
+    int bx = s.x + tetris_formen[s.art][s.rot][i][0];
+    int by = s.y + tetris_formen[s.art][s.rot][i][1];
+    if (bx >= 0 && bx < TETRIS_BREITE && by >= 0 && by < TETRIS_HOEHE)
+      tetris_zelle(bx, by, 0, true);
   }
+}
+
+void tetris_pause_button_zeichnen() {
+  uint16_t f = (tetris_phase == TETRIS_PHASE_PAUSE)
+                 ? tft.color565(140, 100, 40)
+                 : tft.color565(50, 70, 100);
+  tft.fillRoundRect(TETRIS_PAUSE_X, TETRIS_PAUSE_Y, TETRIS_PAUSE_W, TETRIS_PAUSE_H, 4, f);
+  tft.drawRoundRect(TETRIS_PAUSE_X, TETRIS_PAUSE_Y, TETRIS_PAUSE_W, TETRIS_PAUSE_H, 4, FARBE_TETRIS_AKTIV);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TETRIS_AKTIV, f);
+  tft.drawString(tetris_phase == TETRIS_PHASE_PAUSE ? ">>" : "||",
+                 TETRIS_PAUSE_X + TETRIS_PAUSE_W / 2,
+                 TETRIS_PAUSE_Y + TETRIS_PAUSE_H / 2, 1);
 }
 
 void tetris_info_zeichnen() {
-  int info_x = TETRIS_PREVIEW_X;
-  int info_y = TETRIS_PREVIEW_Y;
+  int ix = TETRIS_PREVIEW_X;
+  int iy = TETRIS_PREVIEW_Y;
+  const int zelle = 10;   // Preview-Zellen etwas kleiner
 
+  // Titel oben in der Info-Spalte (nicht ueber dem Pause-Button)
   tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(FARBE_TETRIS_TEXT_AKTIV, FARBE_TETRIS_HINTERGRUND);
+  tft.setTextColor(FARBE_TETRIS_AKTIV, FARBE_TETRIS_BG);
+  tft.drawString("TETRIS", ix, HEADER_HOEHE + 4, 1);
 
-  tft.drawString("NEXT", info_x, info_y, 2);
+  tft.setTextColor(FARBE_TETRIS_TEXT, FARBE_TETRIS_BG);
+  tft.drawString("Naechster", ix, iy - 22, 1);
+  tft.drawString("Stein", ix, iy - 12, 1);
 
-  tft.fillRoundRect(info_x - 2, info_y + 24, 80, 80, 4, FARBE_TETRIS_BRETT);
+  // Box leeren und echten NEXT-Stein zeichnen
+  tft.fillRoundRect(ix - 2, iy - 2, 54, 48, 3, FARBE_TETRIS_BRETT);
+  int minx = 3, maxx = 0, miny = 3, maxy = 0;
   for (int i = 0; i < 4; i++) {
-    int xx = (i % 2) * TETRIS_ZELLENGR + info_x;
-    int yy = (i / 2) * TETRIS_ZELLENGR + info_y + 26;
-    tft.drawRect(xx, yy, TETRIS_ZELLENGR, TETRIS_ZELLENGR, FARBE_TETRIS_GRID);
+    int bx = tetris_formen[tetris_next.art][0][i][0];
+    int by = tetris_formen[tetris_next.art][0][i][1];
+    if (bx < minx) minx = bx;
+    if (bx > maxx) maxx = bx;
+    if (by < miny) miny = by;
+    if (by > maxy) maxy = by;
+  }
+  int form_w = (maxx - minx + 1) * zelle;
+  int form_h = (maxy - miny + 1) * zelle;
+  int ox = ix + (50 - form_w) / 2;
+  int oy = iy + (44 - form_h) / 2;
+  for (int i = 0; i < 4; i++) {
+    int bx = tetris_formen[tetris_next.art][0][i][0] - minx;
+    int by = tetris_formen[tetris_next.art][0][i][1] - miny;
+    int px = ox + bx * zelle;
+    int py = oy + by * zelle;
+    tft.fillRect(px + 1, py + 1, zelle - 2, zelle - 2, tetris_farben_art[tetris_next.art]);
+    tft.drawRect(px, py, zelle, zelle, FARBE_TETRIS_GRID);
   }
 
-  TetrisTetrominoe preview = tetris_vorschau;
-  preview.x = info_x / TETRIS_ZELLENGR + 1;
-  preview.y = info_y / TETRIS_ZELLENGR + 3;
+  char buf[24];
+  int y = iy + 52;
+  tft.setTextColor(FARBE_TETRIS_TEXT, FARBE_TETRIS_BG);
+  // Hintergrund streifen, damit alte Ziffern nicht stehen bleiben
+  tft.fillRect(ix, y, TETRIS_INFO_W - 4, 40, FARBE_TETRIS_BG);
+  snprintf(buf, sizeof(buf), "Score %d", tetris_score);
+  tft.drawString(buf, ix, y, 1);
+  y += 13;
+  snprintf(buf, sizeof(buf), "Level %d", tetris_level);
+  tft.drawString(buf, ix, y, 1);
+  y += 13;
+  snprintf(buf, sizeof(buf), "Lines %d", tetris_lines);
+  tft.drawString(buf, ix, y, 1);
 
-  int info_y2 = info_y + 114;
-  char score_text[20];
-  snprintf(score_text, sizeof(score_text), "Score: %d", tetris_score);
-  tft.drawString(score_text, info_x, info_y2, 1);
-
-  char level_text[16];
-  snprintf(level_text, sizeof(level_text), "Level: %d", tetris_level);
-  tft.drawString(level_text, info_x, info_y2 + 14, 1);
-
-  char zeilen_text[16];
-  snprintf(zeilen_text, sizeof(zeilen_text), "Lines: %d", tetris_reihen);
-  tft.drawString(zeilen_text, info_x, info_y2 + 28, 1);
+  tetris_pause_button_zeichnen();
 }
 
-void tetris_kopfzeile_zeichnen() {
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, TETRIS_FELD_Y - HEADER_HOEHE, FARBE_TETRIS_HINTERGRUND);
+void tetris_gameover_zeichnen() {
+  int bx = SCREEN_W / 2 - 90;
+  int by = SCREEN_H / 2 - 40;
+  tft.fillRoundRect(bx, by, 180, 80, 8, FARBE_TETRIS_BRETT);
+  tft.drawRoundRect(bx, by, 180, 80, 8, FARBE_TETRIS_AKTIV);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(FARBE_TETRIS_TEXT_AKTIV, FARBE_TETRIS_HINTERGRUND);
-  tft.drawString("TETRIS", SCREEN_W / 2, HEADER_HOEHE + 8, 2);
-}
-
-void tetris_endanzeige_zeichnen() {
-  int bx = SCREEN_W / 2 - 85, by = TETRIS_FELD_Y + (TETRIS_HOEHE * TETRIS_ZELLENGR) / 2 - 35;
-  int bw = 170, bh = 70;
-
-  tft.fillRoundRect(bx, by, bw, bh, 8, FARBE_TETRIS_BRETT);
-  tft.drawRoundRect(bx, by, bw, bh, 8, FARBE_TETRIS_TEXT_AKTIV);
-
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(FARBE_TETRIS_TEXT_AKTIV, FARBE_TETRIS_BRETT);
-
+  tft.setTextColor(FARBE_TETRIS_AKTIV, FARBE_TETRIS_BRETT);
   tft.drawString("GAME OVER", SCREEN_W / 2, by + 18, 2);
-
-  char score_text[20];
-  snprintf(score_text, sizeof(score_text), "Score: %d", tetris_score);
-  tft.drawString(score_text, SCREEN_W / 2, by + 42, 1);
-
-  tft.drawString("Antippen fuer Neustart", SCREEN_W / 2, by + 58, 1);
+  char buf[20];
+  snprintf(buf, sizeof(buf), "Score: %d", tetris_score);
+  tft.drawString(buf, SCREEN_W / 2, by + 42, 1);
+  tft.drawString("Tippen = Highscores", SCREEN_W / 2, by + 62, 1);
 }
 
-void tetris_hs_anzeige_zeichnen() {
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_TETRIS_HINTERGRUND);
-
+void tetris_hs_zeichnen() {
+  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_TETRIS_BG);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(FARBE_TETRIS_TEXT_AKTIV, FARBE_TETRIS_HINTERGRUND);
-  tft.drawString("HIGH SCORES", SCREEN_W / 2, HEADER_HOEHE + 8, 2);
-
-  int y = HEADER_HOEHE + 30;
+  tft.setTextColor(FARBE_TETRIS_AKTIV, FARBE_TETRIS_BG);
+  tft.drawString("HIGH SCORES", SCREEN_W / 2, HEADER_HOEHE + 10, 2);
   tft.setTextDatum(TL_DATUM);
-
-  if (tetris_hs_anzahl == 0) {
-    tft.setTextColor(FARBE_TETRIS_TEXT, FARBE_TETRIS_HINTERGRUND);
-    tft.drawString("Keine Scores vorhanden", 12, y, 1);
+  int y = HEADER_HOEHE + 32;
+  if (tetris_hs_n == 0) {
+    tft.setTextColor(FARBE_TETRIS_TEXT, FARBE_TETRIS_BG);
+    tft.drawString("Keine Eintraege", 16, y, 1);
   } else {
-    for (int i = 0; i < tetris_hs_anzahl && i < 10; i++) {
+    for (int i = 0; i < tetris_hs_n; i++) {
       char line[40];
-      snprintf(line, sizeof(line), "%d. %s - %d (%.10s)",
-               i + 1, tetris_highscores[i].name, tetris_highscores[i].punkte,
-               tetris_highscores[i].datum);
-      tft.setTextColor(FARBE_TETRIS_TEXT, FARBE_TETRIS_HINTERGRUND);
-      tft.drawString(line, 12, y, 1);
-      y += 14;
+      snprintf(line, sizeof(line), "%d.  %5d   %s", i + 1, tetris_hs[i].punkte, tetris_hs[i].datum);
+      tft.setTextColor(FARBE_TETRIS_TEXT, FARBE_TETRIS_BG);
+      tft.drawString(line, 16, y, 1);
+      y += 16;
     }
   }
-
-  tft.drawString("Antippen fuer neues Spiel", 12, SCREEN_H - 20, 1);
+  tft.setTextDatum(MC_DATUM);
+  tft.drawString("Tippen = Neues Spiel", SCREEN_W / 2, SCREEN_H - 16, 1);
 }
 
-// ============================================================================
-//  SPIEL-FUNKTIONEN
-// ============================================================================
+// ----------------------------------------------------------------------------
+//  Spielsteuerung
+// ----------------------------------------------------------------------------
+void tetris_menu_zeichnen() {
+  tft.fillScreen(FARBE_TETRIS_BG);
+  header_zeichnen();
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TETRIS_AKTIV, FARBE_TETRIS_BG);
+  tft.drawString("TETRIS", SCREEN_W / 2, HEADER_HOEHE + 28, 4);
 
-void tetris_spiel_starten() {
-  tetris_spielfeld_clearen();
+  // Geschwindigkeit
+  tft.setTextColor(FARBE_TETRIS_TEXT, FARBE_TETRIS_BG);
+  tft.drawString("Geschwindigkeit", SCREEN_W / 2, HEADER_HOEHE + 70, 1);
+  static const char* sn[] = { "Langsam", "Normal", "Schnell" };
+  int bw = 80, bh = 28, gap = 8;
+  int x0 = (SCREEN_W - (3 * bw + 2 * gap)) / 2;
+  int y = HEADER_HOEHE + 88;
+  for (int i = 0; i < 3; i++) {
+    uint16_t bg = (i == tetris_start_speed) ? tft.color565(60, 120, 80) : FARBE_TETRIS_BRETT;
+    tft.fillRoundRect(x0 + i * (bw + gap), y, bw, bh, 6, bg);
+    tft.setTextColor(FARBE_TETRIS_AKTIV, bg);
+    tft.drawString(sn[i], x0 + i * (bw + gap) + bw / 2, y + bh / 2, 1);
+  }
+
+  // Start-Button
+  int sx = SCREEN_W / 2 - 60, sy = HEADER_HOEHE + 140;
+  tft.fillRoundRect(sx, sy, 120, 36, 8, tft.color565(50, 100, 160));
+  tft.setTextColor(FARBE_TETRIS_AKTIV, tft.color565(50, 100, 160));
+  tft.drawString("Start", SCREEN_W / 2, sy + 18, 2);
+
+  tft.setTextColor(tft.color565(140, 150, 160), FARBE_TETRIS_BG);
+  tft.drawString("Home = zurueck", SCREEN_W / 2, SCREEN_H - 14, 1);
+}
+
+void tetris_spiel_neu() {
+  tetris_feld_leeren();
   tetris_score = 0;
   tetris_level = 1;
-  tetris_reihen = 0;
+  tetris_lines = 0;
   tetris_phase = TETRIS_PHASE_SPIEL;
-  tetris_letzte_gravity = millis();
-  tetris_gravity_ms = TETRIS_GRAVITY_START;
-
-  tetris_vorschau.art = random(0, TETRIS_ARTEN);
-  tetris_vorschau.x = 0;
-  tetris_vorschau.y = 0;
-  tetris_vorschau.rotation = 0;
-
+  tetris_last_grav = millis();
+  tetris_grav_ms = TETRIS_SPEED_MS[tetris_start_speed];
+  tetris_next.art = random(0, 7);
+  tetris_next.rot = 0;
   tetris_hs_laden();
 
-  tft.fillScreen(FARBE_TETRIS_HINTERGRUND);
-  tetris_kopfzeile_zeichnen();
-  tetris_spielfeld_zeichnen();
+  tft.fillScreen(FARBE_TETRIS_BG);
+  header_zeichnen();
+
+  tetris_feld_zeichnen();
+  tetris_neuer_stein();
   tetris_info_zeichnen();
-  tetris_neues_tetrominoe();
-  tetris_tetrominoe_zeichnen(tetris_aktuell, false);
+  if (tetris_phase == TETRIS_PHASE_SPIEL)
+    tetris_stein_zeichnen(tetris_akt);
+}
+
+void tetris_spiel_starten() {
+  tetris_phase = TETRIS_PHASE_MENU;
+  tetris_hs_laden();
+  tetris_menu_zeichnen();
+}
+
+void tetris_spiel_verlassen() {
+  // nichts spezielles
+}
+
+void tetris_pause_umschalten() {
+  if (tetris_phase == TETRIS_PHASE_SPIEL) {
+    tetris_phase = TETRIS_PHASE_PAUSE;
+    // Pause-Overlay
+    int bx = SCREEN_W / 2 - 70;
+    int by = SCREEN_H / 2 - 24;
+    tft.fillRoundRect(bx, by, 140, 48, 8, FARBE_TETRIS_BRETT);
+    tft.drawRoundRect(bx, by, 140, 48, 8, FARBE_TETRIS_AKTIV);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(FARBE_TETRIS_AKTIV, FARBE_TETRIS_BRETT);
+    tft.drawString("PAUSE", SCREEN_W / 2, by + 16, 2);
+    tft.drawString("|| zum Weiterspielen", SCREEN_W / 2, by + 34, 1);
+    tetris_pause_button_zeichnen();
+  } else if (tetris_phase == TETRIS_PHASE_PAUSE) {
+    tetris_phase = TETRIS_PHASE_SPIEL;
+    tetris_last_grav = millis();
+    // Spielfeld neu zeichnen (Overlay weg)
+    tetris_feld_zeichnen();
+    tetris_stein_zeichnen(tetris_akt);
+    tetris_info_zeichnen();
+  }
 }
 
 void tetris_tick_ausfuehren() {
   if (tetris_phase != TETRIS_PHASE_SPIEL) return;
-
   unsigned long jetzt = millis();
-  if (jetzt - tetris_letzte_gravity < tetris_gravity_ms) return;
+  if (jetzt - tetris_last_grav < tetris_grav_ms) return;
+  tetris_last_grav = jetzt;
 
-  tetris_letzte_gravity = jetzt;
-
-  if (!tetris_kollision_pruefe(tetris_aktuell, 0, 1)) {
-    // Tetrominoe kann runter
-    tetris_tetrominoe_zeichnen(tetris_aktuell, false);  // Alte Position clearen
-    tetris_aktuell.y++;
-    tetris_tetrominoe_zeichnen(tetris_aktuell, false);
+  if (!tetris_kollision(tetris_akt, 0, 1)) {
+    tetris_stein_loeschen(tetris_akt);
+    tetris_akt.y++;
+    tetris_stein_zeichnen(tetris_akt);
   } else {
-    // Tetrominoe ablegen
-    tetris_tetrominoe_ablegen(tetris_aktuell);
-    tetris_spielfeld_zeichnen();
-
-    // Volle Reihen löschen
-    tetris_volle_reihen_loeschen();
-    tetris_spielfeld_zeichnen();
-
-    // Neues Tetrominoe
-    tetris_neues_tetrominoe();
+    tetris_ablegen(tetris_akt);
+    tetris_reihen_loeschen();
+    tetris_feld_zeichnen();
+    // WICHTIG: erst neuen Stein generieren, dann NEXT aktualisieren
+    tetris_neuer_stein();
+    tetris_info_zeichnen();
     if (tetris_phase == TETRIS_PHASE_ENDE) {
-      tetris_endanzeige_zeichnen();
+      tetris_gameover_zeichnen();
     } else {
-      tetris_tetrominoe_zeichnen(tetris_aktuell, false);
-      tetris_info_zeichnen();
+      tetris_stein_zeichnen(tetris_akt);
     }
   }
 }
 
 void tetris_touch_behandeln() {
-  if (tetris_phase == TETRIS_PHASE_ENDE) {
-    tetris_hs_anzeige_zeichnen();
+  unsigned long jetzt = millis();
+  if (jetzt - tetris_last_touch < 120) return;
+  tetris_last_touch = jetzt;
+
+  if (tetris_phase == TETRIS_PHASE_MENU) {
+    // Geschwindigkeit-Buttons
+    int bw = 80, bh = 28, gap = 8;
+    int x0 = (SCREEN_W - (3 * bw + 2 * gap)) / 2;
+    int y = HEADER_HOEHE + 88;
+    for (int i = 0; i < 3; i++) {
+      int bx = x0 + i * (bw + gap);
+      if (touch_x >= bx && touch_x <= bx + bw && touch_y >= y && touch_y <= y + bh) {
+        tetris_start_speed = i;
+        tetris_menu_zeichnen();
+        return;
+      }
+    }
+    // Start
+    int sx = SCREEN_W / 2 - 60, sy = HEADER_HOEHE + 140;
+    if (touch_x >= sx && touch_x <= sx + 120 && touch_y >= sy && touch_y <= sy + 36) {
+      tetris_spiel_neu();
+    }
     return;
   }
 
-  if (tetris_phase == TETRIS_PHASE_SPIEL) {
-    int feld_breite = TETRIS_BREITE * TETRIS_ZELLENGR;
-    int feld_hoehe = TETRIS_HOEHE * TETRIS_ZELLENGR;
+  if (tetris_phase == TETRIS_PHASE_ENDE) {
+    tetris_phase = TETRIS_PHASE_HS;
+    tetris_hs_zeichnen();
+    return;
+  }
+  if (tetris_phase == TETRIS_PHASE_HS) {
+    tetris_phase = TETRIS_PHASE_MENU;
+    tetris_menu_zeichnen();
+    return;
+  }
 
-    // Links-Rechts-Bewegung (linke Seite)
-    if (touch_x >= TETRIS_FELD_X && touch_x < TETRIS_FELD_X + feld_breite / 3) {
-      if (!tetris_kollision_pruefe(tetris_aktuell, -1, 0)) {
-        tetris_tetrominoe_zeichnen(tetris_aktuell, false);
-        tetris_aktuell.x--;
-        tetris_tetrominoe_zeichnen(tetris_aktuell, false);
-      }
+  // Pause-Button (auch im Pausen-Zustand zum Fortsetzen)
+  if (touch_x >= TETRIS_PAUSE_X && touch_x <= TETRIS_PAUSE_X + TETRIS_PAUSE_W &&
+      touch_y >= TETRIS_PAUSE_Y && touch_y <= TETRIS_PAUSE_Y + TETRIS_PAUSE_H) {
+    tetris_pause_umschalten();
+    return;
+  }
+
+  if (tetris_phase == TETRIS_PHASE_PAUSE) {
+    // Tippen irgendwo sonst waehrend Pause = weiterspielen
+    tetris_pause_umschalten();
+    return;
+  }
+  if (tetris_phase != TETRIS_PHASE_SPIEL) return;
+
+  int fw = TETRIS_BREITE * TETRIS_ZELLENGR;
+  int fh = TETRIS_HOEHE * TETRIS_ZELLENGR;
+
+  // Soft-Drop (unteres Drittel des Feldes)
+  if (touch_y > TETRIS_FELD_Y + fh * 2 / 3 &&
+      touch_x >= TETRIS_FELD_X && touch_x <= TETRIS_FELD_X + fw) {
+    if (!tetris_kollision(tetris_akt, 0, 1)) {
+      tetris_stein_loeschen(tetris_akt);
+      tetris_akt.y++;
+      tetris_stein_zeichnen(tetris_akt);
+      tetris_last_grav = millis();
     }
-    // Rechts-Bewegung (rechte Seite)
-    else if (touch_x > TETRIS_FELD_X + (feld_breite * 2 / 3) &&
-             touch_x <= TETRIS_FELD_X + feld_breite) {
-      if (!tetris_kollision_pruefe(tetris_aktuell, 1, 0)) {
-        tetris_tetrominoe_zeichnen(tetris_aktuell, false);
-        tetris_aktuell.x++;
-        tetris_tetrominoe_zeichnen(tetris_aktuell, false);
-      }
+    return;
+  }
+
+  // Links
+  if (touch_x < TETRIS_FELD_X + fw / 3) {
+    if (!tetris_kollision(tetris_akt, -1, 0)) {
+      tetris_stein_loeschen(tetris_akt);
+      tetris_akt.x--;
+      tetris_stein_zeichnen(tetris_akt);
     }
-    // Rotation (mittlerer Bereich) - vereinfacht, echte Rotation erfordert Rotation Matrix
-    else if (touch_x >= TETRIS_FELD_X + feld_breite / 3 &&
-             touch_x <= TETRIS_FELD_X + (feld_breite * 2 / 3)) {
-      tetris_aktuell.rotation = (tetris_aktuell.rotation + 1) % 4;
-      tetris_spielfeld_zeichnen();
-      tetris_tetrominoe_zeichnen(tetris_aktuell, false);
+    return;
+  }
+  // Rechts
+  if (touch_x > TETRIS_FELD_X + fw * 2 / 3) {
+    if (!tetris_kollision(tetris_akt, 1, 0)) {
+      tetris_stein_loeschen(tetris_akt);
+      tetris_akt.x++;
+      tetris_stein_zeichnen(tetris_akt);
     }
+    return;
+  }
+  // Mitte = drehen
+  int neue_rot = (tetris_akt.rot + 1) % 4;
+  if (!tetris_kollision(tetris_akt, 0, 0, neue_rot)) {
+    tetris_stein_loeschen(tetris_akt);
+    tetris_akt.rot = neue_rot;
+    tetris_stein_zeichnen(tetris_akt);
   }
 }
-
-void tetris_spiel_verlassen() {
-  // Kein aktiver Timer nötig
-}
-

@@ -123,12 +123,10 @@ void schalterseite_zeichnen() {
 // ----------------------------------------------------------------------------
 bool ha_entity_toggle(const char* entity_id) {
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("HA: kein WLAN");
     return false;
   }
   if (entity_id == nullptr || entity_id[0] == '\0') return false;
   if (strcmp(HA_TOKEN, "DEIN_HA_LONG_LIVED_TOKEN") == 0) {
-    Serial.println("HA: Token noch Platzhalter – nur lokaler Zustand");
     return false;
   }
 
@@ -145,7 +143,6 @@ bool ha_entity_toggle(const char* entity_id) {
 
   String body = String("{\"entity_id\":\"") + entity_id + "\"}";
   int code = http.POST(body);
-  Serial.printf("HA toggle %s -> HTTP %d\n", entity_id, code);
   http.end();
   return (code >= 200 && code < 300);
 }
@@ -202,7 +199,11 @@ void schalterseite_touch_behandeln() {
         }
       }
 
-      Serial.printf("Schalter %d (%s) -> %s (HA %s)\n",
+      // LED: An = kurz grün, Aus = kurz orange
+      if (k.zustand_an) led_fx_flash(20, 200, 60, 280);
+      else              led_fx_flash(200, 100, 20, 280);
+
+      Serial.printf("Schalter %d %s -> %s (%s)\n",
                     i, k.name, k.zustand_an ? "AN" : "AUS",
                     ha_ok ? "ok" : "lokal");
       return;

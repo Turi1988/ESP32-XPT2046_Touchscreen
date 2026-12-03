@@ -211,12 +211,8 @@ void wetterwerte_aktualisieren() {
       if (!doc["attributes"]["wind_speed"].isNull())
         wetter_wind = doc["attributes"]["wind_speed"];
     } else {
-      Serial.print("Wetter JSON-Fehler: ");
-      Serial.println(fehler.c_str());
     }
   } else {
-    Serial.print("Wetter HTTP-Fehler: ");
-    Serial.println(http_code);
   }
 
   http.end();
@@ -287,12 +283,8 @@ void wettervorschau_aktualisieren() {
       }
       wetter_vorschau_anzahl = i;
     } else {
-      Serial.print("Vorschau JSON-Fehler: ");
-      Serial.println(fehler.c_str());
     }
   } else {
-    Serial.print("Vorschau HTTP-Fehler: ");
-    Serial.println(http_code);
   }
 
   http.end();

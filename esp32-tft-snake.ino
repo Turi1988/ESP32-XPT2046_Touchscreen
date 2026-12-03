@@ -225,18 +225,19 @@ int snake_hs_eintrag_einfuegen(int punkte) {
 // ----------------------------------------------------------------------------
 void snake_hs_liste_zeichnen() {
   tft.fillScreen(FARBE_SNAKE_HINTERGRUND);
+  header_zeichnen();
 
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(FARBE_SNAKE_HS_AKTUELL, FARBE_SNAKE_HINTERGRUND);
-  tft.drawString("HIGHSCORE TOP 10", SCREEN_W / 2, 16, 2);
+  tft.drawString("HIGHSCORE TOP 10", SCREEN_W / 2, HEADER_HOEHE + 10, 2);
 
   char untertitel[40];
   snprintf(untertitel, sizeof(untertitel), "Diese Runde: %d Punkte", snake_punkte);
   tft.setTextColor(FARBE_SNAKE_TEXT, FARBE_SNAKE_HINTERGRUND);
-  tft.drawString(untertitel, SCREEN_W / 2, 34, 1);
+  tft.drawString(untertitel, SCREEN_W / 2, HEADER_HOEHE + 28, 1);
 
-  int start_y = 48;
-  int zeilen_h = 17;
+  int start_y = HEADER_HOEHE + 42;
+  int zeilen_h = 16;
 
   if (snake_hs_anzahl == 0) {
     tft.drawString("(noch keine Eintraege)", SCREEN_W / 2, start_y + 40, 1);
@@ -410,18 +411,21 @@ void snake_rahmen_zeichnen() {
 }
 
 void snake_kopfzeile_zeichnen() {
+  // Globale Kopfleiste (Uhr, Status-Icons, Home) beibehalten
+  header_zeichnen();
+
+  // Punkte / Highscore unterhalb der Header-Leiste, links und rechts
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(FARBE_SNAKE_TEXT, FARBE_SNAKE_HINTERGRUND);
-  tft.fillRect(0, 0, SCREEN_W, HEADER_HOEHE, FARBE_SNAKE_HINTERGRUND);
 
   char text_punkte[24];
   snprintf(text_punkte, sizeof(text_punkte), "Punkte: %d", snake_punkte);
-  tft.drawString(text_punkte, 8, 8, 1);
+  tft.drawString(text_punkte, 8, HEADER_HOEHE + 2, 1);
 
   char text_highscore[28];
   snprintf(text_highscore, sizeof(text_highscore), "HS: %d", snake_highscore);
   tft.setTextDatum(TR_DATUM);
-  tft.drawString(text_highscore, SCREEN_W - 8, 8, 1);
+  tft.drawString(text_highscore, SCREEN_W - 8, HEADER_HOEHE + 2, 1);
 }
 
 // ----------------------------------------------------------------------------
@@ -506,6 +510,7 @@ void snake_schritt_ausfuehren() {
     snake_kopfzeile_zeichnen();
     snake_essen_neu_platzieren();
     snake_essen_zeichnen();
+    led_fx_success();
   }
 }
 
@@ -521,6 +526,7 @@ void snake_spiel_beenden() {
   snake_hs_anzeige = true;
   snake_hs_anzeige_start = millis();
   snake_hs_liste_zeichnen();
+  led_fx_fail();
 }
 
 // ----------------------------------------------------------------------------

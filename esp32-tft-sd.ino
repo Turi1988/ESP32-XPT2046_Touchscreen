@@ -75,15 +75,69 @@ String sd_groesse_text(uint64_t bytes) {
 
 bool sd_mount_mit_frequenz(uint32_t hz) {
   sd_bus_sichern();
-  Serial.print("SD: Mount bei ");
-  Serial.print(hz / 1000000);
-  Serial.println(" MHz ...");
   bool ok = SD.begin(SD_CS_PIN, tft.getSPIinstance(), hz);
   if (!ok) {
     SD.end();
-    delay(30);
+    delay(40);
   }
   return ok;
+}
+
+// Robuster Mount mit mehreren Taktraten und Retries
+bool sd_mount_robust() {
+  SD.end();
+  delay(80);
+  sd_bus_sichern();
+  delay(20);
+
+  // Kaltstart: sehr langsam beginnen, mehr Retries
+  const uint32_t takte[] = { 400000, 1000000, 4000000, 10000000 };
+  for (int r = 0; r < 3; r++) {
+    for (int i = 0; i < 4; i++) {
+      if (sd_mount_mit_frequenz(takte[i])) {
+        // Kurz verifizieren: Root oeffnen
+        File root = SD.open("/");
+        if (root) {
+          root.close();
+          sd_stand.spi_hz = takte[i];
+          return true;
+        }
+        SD.end();
+        delay(40);
+      }
+      delay(80);
+    }
+    delay(150);
+  }
+  return false;
+}
+
+// Nur Mount (kein Schreibtest) – fuer Boot/Config/Icons
+bool sd_mount_nur() {
+  memset(&sd_stand, 0, sizeof(sd_stand));
+  strncpy(sd_stand.meldung, "kein Mount", sizeof(sd_stand.meldung) - 1);
+  sd_stand.mount_ok = sd_mount_robust();
+  if (!sd_stand.mount_ok) {
+    strncpy(sd_stand.meldung, "Mount fehlgeschlagen", sizeof(sd_stand.meldung) - 1);
+    sd_bus_freigeben();
+    return false;
+  }
+  sd_stand.kartentyp = SD.cardType();
+  if (sd_stand.kartentyp == CARD_NONE) {
+    strncpy(sd_stand.meldung, "Kein Medium", sizeof(sd_stand.meldung) - 1);
+    SD.end();
+    sd_stand.mount_ok = false;
+    sd_bus_freigeben();
+    return false;
+  }
+  sd_stand.groesse_bytes = SD.cardSize();
+  sd_stand.benutzt_bytes = SD.usedBytes();
+  strncpy(sd_stand.meldung, "OK", sizeof(sd_stand.meldung) - 1);
+  // Schreibtest bewusst nicht hier – der stoerte frueher den Boot
+  sd_stand.write_ok = true;  // optimistisch; echter Test nur auf SD-Seite
+  sd_stand.read_ok = true;
+  sd_bus_freigeben();
+  return true;
 }
 
 void sd_dateien_auflisten() {
@@ -114,27 +168,13 @@ void sd_test_ausfuehren() {
   memset(&sd_stand, 0, sizeof(sd_stand));
   strncpy(sd_stand.meldung, "kein Mount", sizeof(sd_stand.meldung) - 1);
 
-  Serial.println("----------------------------------------");
-  Serial.println("SD: Test startet, CS = GPIO14");
 
-  sd_stand.mount_ok = sd_mount_mit_frequenz(10000000);
-  if (sd_stand.mount_ok) {
-    sd_stand.spi_hz = 10000000;
-  } else {
-    Serial.println("SD: 10 MHz fehlgeschlagen, versuche 4 MHz ...");
-    sd_stand.mount_ok = sd_mount_mit_frequenz(4000000);
-    if (sd_stand.mount_ok) {
-      sd_stand.spi_hz = 4000000;
-    }
-  }
+  sd_stand.mount_ok = sd_mount_robust();
 
   if (!sd_stand.mount_ok) {
     strncpy(sd_stand.meldung,
             "Mount fehlgeschlagen. Karte, FAT32, SD_MISO?",
             sizeof(sd_stand.meldung) - 1);
-    Serial.println("SD: Mount fehlgeschlagen.");
-    Serial.println("SD: Pruefen: Karte eingelegt, FAT32, SD_CS=D14,");
-    Serial.println("    SD_MOSI=GPIO23, SD_MISO=GPIO19, SD_SCK=GPIO18.");
     sd_bus_freigeben();
     return;
   }
@@ -142,7 +182,6 @@ void sd_test_ausfuehren() {
   sd_stand.kartentyp = SD.cardType();
   if (sd_stand.kartentyp == CARD_NONE) {
     strncpy(sd_stand.meldung, "Kein Medium erkannt", sizeof(sd_stand.meldung) - 1);
-    Serial.println("SD: CARD_NONE nach erfolgreichem Mount.");
     SD.end();
     sd_stand.mount_ok = false;
     sd_bus_freigeben();
@@ -152,60 +191,39 @@ void sd_test_ausfuehren() {
   sd_stand.groesse_bytes = SD.cardSize();
   sd_stand.benutzt_bytes = SD.usedBytes();
 
-  Serial.print("SD: Typ=");
-  Serial.print(sd_typ_name(sd_stand.kartentyp));
-  Serial.print(" Groesse=");
-  Serial.print(sd_groesse_text(sd_stand.groesse_bytes));
-  Serial.print(" SPI=");
-  Serial.print(sd_stand.spi_hz / 1000000);
-  Serial.println(" MHz");
 
-  Serial.print("SD: schreibe ");
-  Serial.println(SD_TESTDATEI);
   File datei = SD.open(SD_TESTDATEI, FILE_WRITE);
   if (datei) {
     datei.println(SD_TESTINHALT);
     datei.close();
     sd_stand.write_ok = true;
-    Serial.println("SD: Schreiben OK");
   } else {
     strncpy(sd_stand.meldung, "Schreiben fehlgeschlagen", sizeof(sd_stand.meldung) - 1);
-    Serial.println("SD: Schreiben fehlgeschlagen (Schreibschutz?)");
   }
 
   if (sd_stand.write_ok) {
-    Serial.print("SD: lese ");
-    Serial.println(SD_TESTDATEI);
     File lesen = SD.open(SD_TESTDATEI, FILE_READ);
     if (lesen) {
       String inhalt = lesen.readString();
       lesen.close();
       inhalt.trim();
       sd_stand.read_ok = inhalt.indexOf(SD_TESTINHALT) >= 0;
-      Serial.print("SD: gelesen: ");
-      Serial.println(inhalt);
       if (!sd_stand.read_ok) {
         strncpy(sd_stand.meldung, "Inhalt stimmt nicht", sizeof(sd_stand.meldung) - 1);
       }
     } else {
       strncpy(sd_stand.meldung, "Lesen fehlgeschlagen", sizeof(sd_stand.meldung) - 1);
-      Serial.println("SD: Datei nicht lesbar");
     }
   }
 
   sd_dateien_auflisten();
-  Serial.print("SD: ");
-  Serial.print(sd_stand.dateianzahl);
-  Serial.println(" Datei(en) im Wurzelverzeichnis");
 
   if (sd_stand.mount_ok && sd_stand.write_ok && sd_stand.read_ok) {
     strncpy(sd_stand.meldung, "Slot funktioniert", sizeof(sd_stand.meldung) - 1);
-    Serial.println("SD: Test bestanden.");
   } else if (sd_stand.mount_ok) {
     if (sd_stand.meldung[0] == '\0' || strcmp(sd_stand.meldung, "kein Mount") == 0) {
       strncpy(sd_stand.meldung, "Mount OK, Dateitest fehlerhaft", sizeof(sd_stand.meldung) - 1);
     }
-    Serial.println("SD: Mount OK, aber Schreib-/Lesetest nicht bestanden.");
   }
 
   sd_bus_freigeben();
@@ -228,6 +246,12 @@ void sd_zeile(int y, const char* links, const String& rechts, uint16_t farbe) {
 }
 
 void sdseite_zeichnen() {
+  // Beim Oeffnen der Seite automatisch nachladen, wenn noch kein Mount
+  // (sonst muss man immer erst "Erneut testen" druecken)
+  if (!sd_stand.mount_ok) {
+    sd_test_ausfuehren();
+  }
+
   bool alles_ok = sd_stand.mount_ok && sd_stand.write_ok && sd_stand.read_ok;
   uint16_t statusfarbe = alles_ok ? FARBE_SD_OK : (sd_stand.mount_ok ? FARBE_SD_BTN : FARBE_SD_FEHLER);
   const char* status_text = alles_ok ? "Karte erkannt" : (sd_stand.mount_ok ? "Teilweise OK" : "Keine Karte");

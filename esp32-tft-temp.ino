@@ -100,6 +100,73 @@ struct TemperaturKachel {
 
 TemperaturKachel temperatur_kacheln[6];
 
+// Kalibrier-Offset pro Kachel (Grad C), einstellbar unter Einstellungen → Temp.
+// Anzeige = gemessener Wert + Offset. Start: 0.0
+// Zugriff aus anderen .ino nur ueber temp_offset_lesen / temp_offset_aendern
+float temp_offset[6] = { 0, 0, 0, 0, 0, 0 };
+
+float temp_offset_lesen(int idx) {
+  if (idx < 0 || idx >= 6) return 0;
+  return temp_offset[idx];
+}
+
+void temp_offset_aendern(int idx, float delta) {
+  if (idx < 0 || idx >= 6) return;
+  temp_offset[idx] += delta;
+  // Weiterer Spielraum fuer starke Sensor-Abweichungen (±15,0 °C)
+  if (temp_offset[idx] > 15.0f) temp_offset[idx] = 15.0f;
+  if (temp_offset[idx] < -15.0f) temp_offset[idx] = -15.0f;
+  temp_offset[idx] = roundf(temp_offset[idx] * 10.0f) / 10.0f;
+  if (temperatur_kacheln[idx].hat_sensor) {
+    temperatur_kacheln[idx].wert_temp += delta;
+  }
+}
+
+void temp_offset_speichern() {
+  if (!sd_stand.mount_ok) {
+    // Einmaliger Re-Mount-Versuch, falls SD inzwischen ok ist
+    if (SD.begin(SD_CS_PIN, tft.getSPIinstance(), 4000000)) {
+      sd_stand.mount_ok = true;
+    } else {
+      return;
+    }
+  }
+  sd_bus_sichern();
+  // Alte Datei entfernen, dann neu anlegen (zuverlässiger als Truncate)
+  if (SD.exists("/temp_offset.txt")) SD.remove("/temp_offset.txt");
+  File f = SD.open("/temp_offset.txt", FILE_WRITE);
+  if (!f) { sd_bus_freigeben(); return; }
+  for (int i = 0; i < 6; i++) {
+    char zeile[16];
+    snprintf(zeile, sizeof(zeile), "%.1f", temp_offset[i]);
+    f.println(zeile);
+  }
+  f.flush();
+  f.close();
+  sd_bus_freigeben();
+}
+
+void temp_offset_laden() {
+  if (!sd_stand.mount_ok) return;
+  sd_bus_sichern();
+  if (!SD.exists("/temp_offset.txt")) { sd_bus_freigeben(); return; }
+  File f = SD.open("/temp_offset.txt", FILE_READ);
+  if (!f) { sd_bus_freigeben(); return; }
+  for (int i = 0; i < 6 && f.available(); i++) {
+    String z = f.readStringUntil('\n');
+    z.trim();
+    z.replace(',', '.');  // Dezimal-Komma abfangen
+    if (z.length() > 0) {
+      float v = z.toFloat();
+      if (v > 15.0f) v = 15.0f;
+      if (v < -15.0f) v = -15.0f;
+      temp_offset[i] = roundf(v * 10.0f) / 10.0f;
+    }
+  }
+  f.close();
+  sd_bus_freigeben();
+}
+
 // ----------------------------------------------------------------------------
 //  LAYOUT AUFBAUEN (einmalig beim Start aufrufen, z.B. in setup())
 // ----------------------------------------------------------------------------
@@ -175,16 +242,8 @@ float ha_sensorwert_holen(const char* entity_id) {
         ergebnis = atof(zustand_text);
       }
     } else {
-      Serial.print("HA JSON-Fehler bei ");
-      Serial.print(entity_id);
-      Serial.print(": ");
-      Serial.println(fehler.c_str());
     }
   } else {
-    Serial.print("HA HTTP-Fehler bei ");
-    Serial.print(entity_id);
-    Serial.print(": ");
-    Serial.println(http_code);
   }
 
   http.end();
@@ -204,7 +263,7 @@ void temperaturwerte_aktualisieren() {
 
     float neuer_temp = ha_sensorwert_holen(k.entity_temp);
     if (!isnan(neuer_temp)) {
-      k.wert_temp = neuer_temp;
+      k.wert_temp = neuer_temp + temp_offset[i];
     }
 
     float neue_feuchte = ha_sensorwert_holen(k.entity_feuchte);

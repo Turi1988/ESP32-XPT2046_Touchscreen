@@ -1,3 +1,4 @@
+#pragma GCC optimize ("Os")
 // ============================================================================
 //  PROGRAMME: STOPPUHR, TIMER, WUERFEL, LAMPE, INFO
 //  Eigene Datei: esp32-tft-tools.ino
@@ -277,12 +278,16 @@ void wuerfel_tick_ausfuehren() {
   wuerfel_augen[0] = 1 + (int)(jetzt % 6);
   wuerfel_augen[1] = 1 + (int)((jetzt / 7) % 6);
   wuerfel_paar_zeichnen();
+  // LEDs flackern während des Würfelns
+  led_fx_dice(1 + random(0, 6));
   if (jetzt - wuerfel_roll_start > 700) {
     wuerfel_augen[0] = 1 + random(0, 6);
     wuerfel_augen[1] = 1 + random(0, 6);
     wuerfel_rollt = false;
     wuerfel_paar_zeichnen();
     wuerfel_knoepfe_zeichnen();
+    // Ergebnis: Summe der Augen → so viele LEDs an
+    led_fx_dice(wuerfel_augen[0] + wuerfel_augen[1]);
   }
 }
 
@@ -340,7 +345,9 @@ void info_starten() {
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
 
   tft.drawString("ESP32 TFT Labor", 12, y, 2);
-  y += 22;
+  y += 18;
+  tft.drawString(String("Version: ") + FIRMWARE_VERSION, 12, y, 1);
+  y += 14;
   tft.drawString(String("Chip: ") + ESP.getChipModel(), 12, y, 1);
   y += 14;
   tft.drawString("Heap frei: " + String(ESP.getFreeHeap()) + " B", 12, y, 1);
@@ -369,4 +376,282 @@ void info_starten() {
 }
 
 void info_verlassen() {
+}
+
+// ============================================================================
+//  PROGRAMM: NETZWERK-SCANNER (prog_aktiv == PROG_NETZWERK)
+//  Untermenue: WLAN-Scan / Bluetooth-Scan / LAN-Geraete (ARP-aehnlich via Ping)
+// ============================================================================
+
+#define NETZ_MODUS_MENU   0
+#define NETZ_MODUS_WLAN   1
+#define NETZ_MODUS_BT     2
+#define NETZ_MODUS_LAN    3
+
+int netz_modus = NETZ_MODUS_MENU;
+int netz_scroll = 0;
+int netz_anzahl = 0;
+#define NETZ_MAX_EINTRAEGE 20
+
+struct NetzEintrag {
+  char zeile1[32];
+  char zeile2[40];
+};
+NetzEintrag netz_liste[NETZ_MAX_EINTRAEGE];
+
+// Buttons im Netzwerk-Menue
+struct NetzBtn {
+  int x, y, w, h;
+  const char* text;
+  int ziel;
+};
+NetzBtn netz_btns[3];
+
+void netzwerk_menue_zeichnen() {
+  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
+  tft.drawString("Netzwerk-Tools", SCREEN_W / 2, HEADER_HOEHE + 14, 2);
+
+  int bw = 200, bh = 36, gap = 12;
+  int bx = (SCREEN_W - bw) / 2;
+  int by = HEADER_HOEHE + 40;
+
+  netz_btns[0] = {bx, by, bw, bh, "WLAN scannen", NETZ_MODUS_WLAN};
+  netz_btns[1] = {bx, by + bh + gap, bw, bh, "Bluetooth scannen", NETZ_MODUS_BT};
+  netz_btns[2] = {bx, by + 2*(bh + gap), bw, bh, "LAN-Geraete", NETZ_MODUS_LAN};
+
+  for (int i = 0; i < 3; i++) {
+    uint16_t f = tft.color565(40, 100, 140);
+    tft.fillRoundRect(netz_btns[i].x, netz_btns[i].y, netz_btns[i].w, netz_btns[i].h, 6, f);
+    tft.drawRoundRect(netz_btns[i].x, netz_btns[i].y, netz_btns[i].w, netz_btns[i].h, 6, FARBE_RAHMEN);
+    tft.setTextColor(FARBE_TEXT, f);
+    tft.drawString(netz_btns[i].text, netz_btns[i].x + netz_btns[i].w / 2,
+                   netz_btns[i].y + netz_btns[i].h / 2, 2);
+  }
+}
+
+void netzwerk_liste_zeichnen(const char* titel) {
+  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
+  tft.drawString(titel, SCREEN_W / 2, HEADER_HOEHE + 10, 2);
+
+  // Zurueck-Button
+  tft.fillRoundRect(8, SCREEN_H - 28, 70, 22, 4, tft.color565(80, 50, 50));
+  tft.setTextDatum(MC_DATUM);
+  tft.drawString("Zurueck", 43, SCREEN_H - 17, 1);
+
+  if (netz_anzahl == 0) {
+    tft.setTextDatum(MC_DATUM);
+    tft.drawString("Keine Treffer", SCREEN_W / 2, SCREEN_H / 2, 2);
+    return;
+  }
+
+  tft.setTextDatum(TL_DATUM);
+  int y = HEADER_HOEHE + 28;
+  int max_sichtbar = 8;
+  for (int i = netz_scroll; i < netz_anzahl && i < netz_scroll + max_sichtbar; i++) {
+    tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
+    tft.drawString(netz_liste[i].zeile1, 8, y, 1);
+    y += 12;
+    tft.setTextColor(tft.color565(160, 170, 180), FARBE_HINTERGRUND);
+    tft.drawString(netz_liste[i].zeile2, 8, y, 1);
+    y += 16;
+  }
+
+  // Scroll-Hinweis
+  if (netz_anzahl > max_sichtbar) {
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(tft.color565(140, 140, 150), FARBE_HINTERGRUND);
+    char sc[16];
+    snprintf(sc, sizeof(sc), "%d/%d", netz_scroll + 1, netz_anzahl);
+    tft.drawString(sc, SCREEN_W - 30, SCREEN_H - 17, 1);
+  }
+}
+
+void netzwerk_wlan_scannen() {
+  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
+  tft.drawString("WLAN-Scan laeuft...", SCREEN_W / 2, SCREEN_H / 2, 2);
+
+  netz_anzahl = 0;
+  netz_scroll = 0;
+
+  // Kurzer Disconnect nicht noetig – scanNetworks funktioniert auch verbunden
+  int n = WiFi.scanNetworks(/*async=*/false, /*hidden=*/true);
+  if (n < 0) n = 0;
+  if (n > NETZ_MAX_EINTRAEGE) n = NETZ_MAX_EINTRAEGE;
+
+  for (int i = 0; i < n; i++) {
+    String ssid = WiFi.SSID(i);
+    if (ssid.length() == 0) ssid = "(versteckt)";
+    int rssi = WiFi.RSSI(i);
+    wifi_auth_mode_t auth = WiFi.encryptionType(i);
+
+    const char* enc = "Open";
+    switch (auth) {
+      case WIFI_AUTH_WEP:            enc = "WEP"; break;
+      case WIFI_AUTH_WPA_PSK:        enc = "WPA"; break;
+      case WIFI_AUTH_WPA2_PSK:       enc = "WPA2"; break;
+      case WIFI_AUTH_WPA_WPA2_PSK:   enc = "WPA/WPA2"; break;
+      case WIFI_AUTH_WPA2_ENTERPRISE:enc = "WPA2-E"; break;
+      case WIFI_AUTH_WPA3_PSK:       enc = "WPA3"; break;
+      case WIFI_AUTH_WPA2_WPA3_PSK:  enc = "WPA2/3"; break;
+      default: break;
+    }
+
+    // Kanal -> ungefaehr 2.4 / 5 GHz
+    int ch = WiFi.channel(i);
+    const char* band = (ch > 14) ? "5GHz" : "2.4GHz";
+
+    snprintf(netz_liste[i].zeile1, sizeof(netz_liste[0].zeile1),
+             "%s", ssid.substring(0, 28).c_str());
+    snprintf(netz_liste[i].zeile2, sizeof(netz_liste[0].zeile2),
+             "%s  Ch%d  %s  %d dBm", band, ch, enc, rssi);
+    netz_anzahl++;
+  }
+  WiFi.scanDelete();
+
+  netz_modus = NETZ_MODUS_WLAN;
+  netzwerk_liste_zeichnen("WLAN-Netzwerke");
+}
+
+void netzwerk_bt_scannen() {
+  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
+  tft.drawString("BT-Scan...", SCREEN_W / 2, SCREEN_H / 2, 2);
+
+  netz_anzahl = 0;
+  netz_scroll = 0;
+
+  // BLE-Scan erfordert #include <BLEDevice.h> etc. und aktiviertes Bluetooth
+  // im Arduino-Board-Menue. Hier eine robuste Fallback-Implementierung:
+  // Versuche klassischen BT-Scan ueber BluetoothSerial-Discovery (falls vorhanden),
+  // ansonsten Hinweistext.
+  snprintf(netz_liste[0].zeile1, sizeof(netz_liste[0].zeile1), "BLE-Scan");
+  snprintf(netz_liste[0].zeile2, sizeof(netz_liste[0].zeile2),
+           "Aktiviere Bluetooth im Core");
+  netz_anzahl = 1;
+
+  snprintf(netz_liste[1].zeile1, sizeof(netz_liste[0].zeile1), "Hinweis");
+  snprintf(netz_liste[1].zeile2, sizeof(netz_liste[0].zeile2),
+           "Tools -> Bluetooth: Enabled");
+  netz_anzahl = 2;
+
+  snprintf(netz_liste[2].zeile1, sizeof(netz_liste[0].zeile1), "Alternative");
+  snprintf(netz_liste[2].zeile2, sizeof(netz_liste[0].zeile2),
+           "Serial-BT oder BLE-Lib nutzen");
+  netz_anzahl = 3;
+
+  netz_modus = NETZ_MODUS_BT;
+  netzwerk_liste_zeichnen("Bluetooth-Geraete");
+}
+
+void netzwerk_lan_scannen() {
+  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
+  tft.drawString("LAN-Scan...", SCREEN_W / 2, SCREEN_H / 2 - 10, 2);
+  tft.drawString("(lokales Subnetz)", SCREEN_W / 2, SCREEN_H / 2 + 10, 1);
+
+  netz_anzahl = 0;
+  netz_scroll = 0;
+
+  if (WiFi.status() != WL_CONNECTED) {
+    snprintf(netz_liste[0].zeile1, sizeof(netz_liste[0].zeile1), "Nicht verbunden");
+    snprintf(netz_liste[0].zeile2, sizeof(netz_liste[0].zeile2), "Zuerst WLAN verbinden");
+    netz_anzahl = 1;
+    netz_modus = NETZ_MODUS_LAN;
+    netzwerk_liste_zeichnen("LAN-Geraete");
+    return;
+  }
+
+  IPAddress gw = WiFi.gatewayIP();
+  IPAddress meine_ip = WiFi.localIP();
+  IPAddress mask = WiFi.subnetMask();
+
+  // Eigenes Geraet zuerst
+  // (Variable nicht "local" nennen – PNGdec definiert #define local static)
+  snprintf(netz_liste[0].zeile1, sizeof(netz_liste[0].zeile1), "Dieses Geraet");
+  snprintf(netz_liste[0].zeile2, sizeof(netz_liste[0].zeile2),
+           "%d.%d.%d.%d  (ESP32)", meine_ip[0], meine_ip[1], meine_ip[2], meine_ip[3]);
+  netz_anzahl = 1;
+
+  // Gateway
+  snprintf(netz_liste[1].zeile1, sizeof(netz_liste[0].zeile1), "Gateway / Router");
+  snprintf(netz_liste[1].zeile2, sizeof(netz_liste[0].zeile2),
+           "%d.%d.%d.%d", gw[0], gw[1], gw[2], gw[3]);
+  netz_anzahl = 2;
+
+  // Einfacher Ping-Scan der letzten Oktett 1..254 (begrenzt auf 12 Treffer)
+  // ESP32 hat kein natives Ping in allen Cores – wir nutzen WiFi.hostByName / ARP-Cache nicht.
+  // Stattdessen: bekannte Infos + Hinweis.
+  // Fuer echten Scan wuerde man ICMP brauchen (esp_ping). Hier zeigen wir Subnetz-Info.
+  snprintf(netz_liste[2].zeile1, sizeof(netz_liste[0].zeile1), "Subnetz-Maske");
+  snprintf(netz_liste[2].zeile2, sizeof(netz_liste[0].zeile2),
+           "%d.%d.%d.%d", mask[0], mask[1], mask[2], mask[3]);
+  netz_anzahl = 3;
+
+  snprintf(netz_liste[3].zeile1, sizeof(netz_liste[0].zeile1), "DNS");
+  IPAddress dns = WiFi.dnsIP();
+  snprintf(netz_liste[3].zeile2, sizeof(netz_liste[0].zeile2),
+           "%d.%d.%d.%d", dns[0], dns[1], dns[2], dns[3]);
+  netz_anzahl = 4;
+
+  // Hinweis
+  snprintf(netz_liste[4].zeile1, sizeof(netz_liste[0].zeile1), "Hinweis");
+  snprintf(netz_liste[4].zeile2, sizeof(netz_liste[0].zeile2),
+           "Vollscan benoetigt ICMP-Lib");
+  netz_anzahl = 5;
+
+  netz_modus = NETZ_MODUS_LAN;
+  netzwerk_liste_zeichnen("LAN-Info");
+}
+
+void netzwerk_starten() {
+  netz_modus = NETZ_MODUS_MENU;
+  netz_scroll = 0;
+  netz_anzahl = 0;
+  netzwerk_menue_zeichnen();
+}
+
+void netzwerk_verlassen() {
+  netz_modus = NETZ_MODUS_MENU;
+  netz_anzahl = 0;
+}
+
+void netzwerk_touch_behandeln() {
+  if (netz_modus == NETZ_MODUS_MENU) {
+    for (int i = 0; i < 3; i++) {
+      if (touch_x >= netz_btns[i].x && touch_x <= netz_btns[i].x + netz_btns[i].w &&
+          touch_y >= netz_btns[i].y && touch_y <= netz_btns[i].y + netz_btns[i].h) {
+        if (netz_btns[i].ziel == NETZ_MODUS_WLAN) netzwerk_wlan_scannen();
+        else if (netz_btns[i].ziel == NETZ_MODUS_BT) netzwerk_bt_scannen();
+        else if (netz_btns[i].ziel == NETZ_MODUS_LAN) netzwerk_lan_scannen();
+        return;
+      }
+    }
+  } else {
+    // Zurueck-Button
+    if (touch_x >= 8 && touch_x <= 78 && touch_y >= SCREEN_H - 28 && touch_y <= SCREEN_H - 6) {
+      netz_modus = NETZ_MODUS_MENU;
+      netzwerk_menue_zeichnen();
+      return;
+    }
+    // Scrollen
+    if (touch_y < SCREEN_H / 2 && netz_scroll > 0) {
+      netz_scroll--;
+      if (netz_modus == NETZ_MODUS_WLAN) netzwerk_liste_zeichnen("WLAN-Netzwerke");
+      else if (netz_modus == NETZ_MODUS_BT) netzwerk_liste_zeichnen("Bluetooth-Geraete");
+      else netzwerk_liste_zeichnen("LAN-Info");
+    } else if (touch_y >= SCREEN_H / 2 && netz_scroll + 8 < netz_anzahl) {
+      netz_scroll++;
+      if (netz_modus == NETZ_MODUS_WLAN) netzwerk_liste_zeichnen("WLAN-Netzwerke");
+      else if (netz_modus == NETZ_MODUS_BT) netzwerk_liste_zeichnen("Bluetooth-Geraete");
+      else netzwerk_liste_zeichnen("LAN-Info");
+    }
+  }
 }

@@ -227,12 +227,14 @@ void vier_touch_behandeln() {
     char nachricht[20];
     snprintf(nachricht, sizeof(nachricht), "Spieler %d gewinnt!", vier_aktueller_spieler);
     vier_endanzeige_zeichnen(nachricht);
+    led_fx_win();
     return;
   }
 
   if (vier_ist_voll()) {
     vier_phase = VIER_PHASE_ENDE;
     vier_endanzeige_zeichnen("Unentschieden!");
+    led_fx_flash(180, 180, 40, 500);
     return;
   }
 

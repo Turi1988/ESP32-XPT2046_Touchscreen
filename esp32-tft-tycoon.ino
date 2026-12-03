@@ -1,3 +1,4 @@
+#pragma GCC optimize ("Os")
 // ============================================================================
 //  SPIEL: LIMO TYCOON (spiel_aktiv == SPIEL_TYCOON)
 //  Eigene Datei: esp32-tft-tycoon.ino
@@ -238,6 +239,7 @@ void tycoon_naechster_tag_starten() {
 // ============================================================================
 void tycoon_planung_zeichnen() {
   tft.fillScreen(FARBE_TYCOON_HINTERGRUND);
+  header_zeichnen();
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(FARBE_TYCOON_TEXT, FARBE_TYCOON_HINTERGRUND);
 
@@ -367,6 +369,7 @@ void tycoon_verkauf_starten() {
 
 void tycoon_verkauf_zeichnen_basis() {
   tft.fillScreen(FARBE_TYCOON_HINTERGRUND);
+  header_zeichnen();
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(FARBE_TYCOON_TEXT, FARBE_TYCOON_HINTERGRUND);
 
@@ -478,6 +481,7 @@ void tycoon_verkauf_beenden() {
 // ============================================================================
 void tycoon_abschluss_zeichnen() {
   tft.fillScreen(FARBE_TYCOON_HINTERGRUND);
+  header_zeichnen();
 
   int zx = 30, zy = HEADER_HOEHE + 8, zw = SCREEN_W - 60, zh = SCREEN_H - HEADER_HOEHE - 16;
   tft.fillRoundRect(zx, zy, zw, zh, 6, FARBE_TYCOON_ZETTEL_BG);
@@ -546,13 +550,14 @@ void tycoon_abschluss_touch_behandeln() {
 // ============================================================================
 void tycoon_shop_zeichnen() {
   tft.fillScreen(FARBE_TYCOON_HINTERGRUND);
+  header_zeichnen();
 
-  // Kopfzeile
+  // Kopfzeile unter dem globalen Header
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(FARBE_TYCOON_TEXT, FARBE_TYCOON_HINTERGRUND);
   char titel[24];
   snprintf(titel, sizeof(titel), "Shop - Tag %d", tycoon_tag);
-  tft.drawString(titel, SCREEN_W / 2, 6, 1);
+  tft.drawString(titel, SCREEN_W / 2, HEADER_HOEHE + 8, 1);
   char geld_text[20];
   snprintf(geld_text, sizeof(geld_text), "%.2f EUR", tycoon_geld);
   tft.setTextDatum(TR_DATUM);
