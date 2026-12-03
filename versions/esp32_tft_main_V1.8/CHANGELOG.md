@@ -1,0 +1,142 @@
+# Changelog
+
+Alle wesentlichen Änderungen an diesem Projekt werden in dieser Datei dokumentiert.
+
+Format pro Eintrag:
+
+```
+## YYYY-MM-DD  (Version / Hinweis optional)
+
+- Kurze Beschreibung der Änderung oder des neuen Features
+- ...
+```
+
+Die Version muss nicht bei jedem Eintrag erhöht werden. Das Datum ist die maßgebliche Sortierung.
+Einträge weiter in der Vergangenheit sind aus GitHub-Commits, Dateinamen (V1.1 → V1.4 → V1.5) und dem aktuellen Code rekonstruiert.
+
+---
+
+## 2026-10-17  (V1.8)
+
+- Hauptdatei umbenannt: `esp32_tft_main_V1.8.ino`
+- Seitenanzeige Spiele/Programme: **nicht mehr in der Statusleiste**, sondern darunter (`< 1/2 >`) – kein Überlappen/Flackern mit Status-Icons
+- Kacheln etwas niedriger, damit die Seitenanzeige darunter Platz hat
+- Temp-Kalibrierung: Offset-Limit von ±5,0 °C auf **±15,0 °C** erweitert
+- Neues Spiel **Tic Tac Toe** (`esp32-tft-tictactoe.ino`, `SPIEL_TICTACTOE`) auf Spiele-Seite 2
+  - Menü: Singleplayer (vs. Computer) / Multiplayer / Highscores
+  - KI: gewinnen → blocken → Mitte → Ecke
+  - Highscore: Siege gegen die KI (`/highscores/tictactoe.txt`)
+  - Statusleiste/Home sichtbar
+
+## 2026-10-17
+
+- Home-Button: neues Haus-Icon im Stil der Statusleisten-Icons (statt klobigem „H“-Button)
+- Home-Icon wird bei jedem Header-Update mitgezeichnet (1-s-Refresh), damit es in Spielen nicht verschwindet
+- Snake / Tycoon: nach `fillScreen` wieder `header_zeichnen()` – Home-Button bleibt sichtbar
+- Snake-Kopfzeile: Punkte/HS unter dem globalen Header statt Header zu überschreiben
+- Tetris: Spielfeld horizontal zentriert (Feld + Info-Spalte)
+- Tetris: Pause-Button unter Score/Level/Lines, nicht mehr über „NEXT“
+- Tetris: „NEXT“ → „Naechster Stein“ (deutsch)
+- Tetris: Score-Bereich wird vor dem Neuzeichnen geleert (keine Geisterziffern)
+- Einstellungen: neue Kachel **Display** – Bildschirm + Touch 0° / 180° drehen
+- Einstellungen-Übersicht: Layout 3+2 Kacheln (Standby, Uhrzeit, Touch, Highscores, Display)
+
+- **Spiele-Menü**: zwei Seiten (1/2, 2/2) – Seitenzahl mittig in der Kopfleiste antippen wechselt
+- Seite 1: Snake, Pipe Mania, Tycoon, Sudoku, Memory, 4 Gewinnt, Air Hockey, Tetris
+- Seite 2: Breakout + 7 freie Platzhalter-Kacheln für weitere Spiele
+- **Programme-Menü**: unverändert zwei Seiten mit Seitenzahl-Umschaltung (bereits vorhanden)
+- Neues Spiel **Breakout** (`esp32-tft-breakout.ino`, `SPIEL_BREAKOUT`)
+  - Schläger unten folgt dem Finger (kontinuierlicher Touch)
+  - Ball, bunte Ziegel (normale + harte mit 2 Treffern), 5 Level
+  - Leben, Score, Level-Bonus, Highscore auf SD (`/highscores/breakout.txt`)
+  - Statusleiste/Home bleiben sichtbar
+  - Einstellungen → Highscores löschen kennt Breakout-HS
+
+- **Flash-Optimierung** (Sketch war >100 % Programmspeicher):
+  - `USE_BOOT_PNG 0` (Standard): PNGdec-Logo deaktiviert, Text-Bootscreen – großer Flash-Gewinn
+  - `USE_ARDUINO_OTA 0` (Standard): nur noch Web-OTA, kein ArduinoOTA-Bibliothekscode
+  - Breakout kompakter, Level prozedural (keine großen Level-Arrays)
+  - Serial-Debug-Ausgaben in Main/SD/WLAN stark reduziert
+  - OTA-HTML-Seite gekürzt
+  - Zum Reaktivieren: in `esp32-tft-boot.ino` bzw. `esp32-tft-netzwerk.ino` auf `1` setzen (braucht ggf. größeres Partition-Schema)
+
+
+- Einstellungen: neue Kachel **Temp.** – Kalibrier-Offset pro Sensor (− / + in 0,1 °C)
+  - Wohnzimmer, Schlafzimmer, Balkon, Serverschrank
+  - Anzeige = Messwert + Offset (Bereich −5,0 … +5,0)
+
+- Flash: Netzwerk-Webserver auf reines Web-OTA reduziert (kein SD-Browser, kein mDNS)
+- Flash: restliche Serial-Debug-Ausgaben in Temp/Wetter/Schalter entfernt
+
+## 2026-10-05
+
+- Statusleiste: Icons WLAN / Bluetooth / SD / Akku / OTA in der Kopfzeile (Geometrie, 1-s-Update)
+- Alter Platzhalter-Button "-" in der Kopfleiste entfernt, nur noch Home "H"
+
+- README komplett neu aufgesetzt: klare Projektbeschreibung, Pin-Übersicht, logischer Menübaum, Dateistruktur und strukturierte Ideen-Liste
+- Neue Datei `CHANGELOG.md` eingeführt (dieser Verlauf)
+- Menüstruktur dokumentiert (Boot → Hauptmenü → 6 Zweige inkl. Spiele & Programme mit 2 Seiten)
+- Pin-Belegung (gemeinsamer SPI-Bus für Display / Touch / SD) übersichtlich festgehalten
+- Bestehende Ideen und Verbesserungsvorschläge aus der alten README geordnet und als Checkbox-Liste übernommen
+- **SD-Karte** aus dem Hauptmenü entfernt → Programme Seite 2 (neben Netzwerk)
+- Neue Hauptmenü-Kachel **Einstellungen** (`view_index == 7`, Datei `esp32-tft-einstellungen.ino`)
+- Einstellungen-Unterseiten: Standby, Uhrzeit, Touch, Highscores + Neustart-Button
+- Standby-Timeout als Variable `standby_minuten` (0 = aus, wählbar 5/10/15/30 min)
+- Uhrzeit/Datum manuell setzbar (+/−) sowie NTP-Aktualisierung
+- Touch-4-Punkt-Kalibrierung (Rohwerte TOUCH_ROH_* jetzt Variable)
+- Highscores: bekannte HS-Dateien auf SD löschen (mit Bestätigung)
+- System-Neustart per Button (`ESP.restart()`)
+
+---
+
+## 2026-10-04  (V1.5)
+
+- Tetris integriert (`esp32-tft-tetris.ino`), Kachel 8 im Spiele-Menü
+- Highscore für Tetris auf SD: `/tetris_hs.txt`
+- Programme auf zwei Seiten umgestellt (1/2 und 2/2), Seitenzahl in der Kopfleiste tappable
+- Neue Programmkachel **Netzwerk** (Seite 2): WLAN-Scan (2,4/5 GHz + Verschlüsselung), Bluetooth-Hinweis, LAN-Info
+- Paint: Disketten-Button speichert BMP nach `/paint/` auf der SD-Karte
+- Bootscreen: Logo `/turios_logo_2c.png` von SD (PNGdec), ca. 3 s
+- Hauptdatei auf `esp32_tft_main_V1.5.ino` angehoben
+- Ältere Hauptdatei `esp32_tft_main_V1.1.ino` aus dem Repo entfernt
+
+---
+
+## 2026-10-04  (V1.4)
+
+- Hauptdatei `esp32_tft_main_V1.4.ino` hochgeladen
+- Netzwerk-Dienste fertiggestellt (`esp32-tft-netzwerk.ino`):
+  - ArduinoOTA (Update aus der Arduino-IDE über Netzwerk-Port)
+  - Web-OTA (`http://esp32-tft.local/update`)
+  - SD-Zugriff über Browser (`http://esp32-tft.local/sd` – Dateiliste + Download)
+  - Statusseite mit IP, SSID, Heap
+- `secrets.h` + `secrets_example.h` eingeführt (WLAN, Home-Assistant-Token usw.)
+- Highscore-Ordner (`highscores/`) mit Vorlagen für Snake, Pipe Mania, Memory, Sudoku (easy/mittel/schwer) angelegt
+- Schalter-Entity auf Smart-Plug umgestellt
+- README um erledigte Punkte (OTA, SD-Netzwerk, secrets) und weitere Ideen ergänzt
+
+---
+
+## 2026-10-04  (V1.1 – Erster großer Upload)
+
+- Erster umfangreicher Code-Stand als Mehrdatei-Sketch hochgeladen
+- Hauptdatei `esp32_tft_main_V1.1.ino`
+- Grundgerüst: Kopfleiste, Hauptmenü (6 Kacheln), Touch, Standby
+- Home-Assistant-Anbindung:
+  - Temperaturen (`esp32-tft-temp.ino`)
+  - Wetter + 3-Tage-Vorschau (`esp32-tft-wetter.ino`)
+  - Schalter (`esp32-tft-schalter.ino`)
+- Spiele-Übersicht + Spiele:
+  - Snake, Pipe Mania (Rohr), Tycoon, Sudoku, Memory, 4 Gewinnt, Air Hockey
+- Programme-Übersicht:
+  - Paint, Rechner, Stoppuhr, Timer, Dateien, Würfel, Lampe, Info
+- SD-Karten-Test und Dateien-Browser
+- Tools-Sammlung (Stoppuhr, Timer, Würfel, Lampe, Info)
+
+---
+
+## 2026-10-03
+
+- Repository angelegt
+- Initial-Commit mit Platzhalter-README  
+  („ESP32 Projekt zum verbinden eines 2.8 tft 240x320 ili9341 XPT2046_Touchscreen.“)

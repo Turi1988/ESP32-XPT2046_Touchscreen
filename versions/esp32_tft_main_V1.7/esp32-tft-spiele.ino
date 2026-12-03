@@ -1,0 +1,137 @@
+// ============================================================================
+//  SPIELE-UEBERSICHTSSEITE (view_index == 3)
+//  Eigene Datei: esp32-tft-spiele.ino
+//  Zwei Seiten (1/2 und 2/2). Antippen der Seitenzahl in der Kopfleiste wechselt.
+//  Seite 1: Snake, Pipe Mania, Tycoon, Sudoku, Memory, 4 Gewinnt, Air Hockey, Tetris
+//  Seite 2: Breakout + Platzhalter fuer weitere Spiele
+// ============================================================================
+
+#define FARBE_SPIEL_SNAKE        tft.color565(40, 150, 60)
+#define FARBE_SPIEL_PIPE_MANIA   tft.color565(150, 110, 30)
+#define FARBE_SPIEL_TYCOON       tft.color565(200, 170, 20)
+#define FARBE_SPIEL_SUDOKU       tft.color565(60, 90, 160)
+#define FARBE_SPIEL_MEMORY       tft.color565(140, 50, 130)
+#define FARBE_SPIEL_VIER_GEWINNT tft.color565(30, 130, 150)
+#define FARBE_SPIEL_AIR_HOCKEY   tft.color565(160, 40, 60)
+#define FARBE_SPIEL_TETRIS       tft.color565(50, 120, 180)
+#define FARBE_SPIEL_BREAKOUT     tft.color565(200, 80, 40)
+#define FARBE_SPIEL_PLATZ        tft.color565(55, 60, 70)
+
+struct SpielKachel {
+  int x, y, breite, hoehe;
+  uint16_t farbe;
+  const char* name;
+  int spiel_id;
+};
+
+SpielKachel spiele_kacheln[8];
+int spiel_seite = 0;   // 0 = Seite 1/2, 1 = Seite 2/2
+
+// Bereich der Seitenzahl in der Header-Leiste (mittig)
+int spiel_seite_x = 0, spiel_seite_y = 0, spiel_seite_w = 56, spiel_seite_h = 18;
+
+void spieleseite_layout_aufbauen() {
+  int tile_w = 68;
+  int tile_h = 85;
+  int gap_x = 8;
+  int gap_y = 10;
+  int start_x = (SCREEN_W - (tile_w * 4 + gap_x * 3)) / 2;
+  int start_y = HEADER_HOEHE + 12;
+
+  if (spiel_seite == 0) {
+    // Seite 1/2 – bestehende Spiele
+    spiele_kacheln[0] = { start_x, start_y, tile_w, tile_h,
+      FARBE_SPIEL_SNAKE, "Snake", SPIEL_SNAKE };
+    spiele_kacheln[1] = { start_x + (tile_w + gap_x), start_y, tile_w, tile_h,
+      FARBE_SPIEL_PIPE_MANIA, "Pipe Mania", SPIEL_PIPE_MANIA };
+    spiele_kacheln[2] = { start_x + (tile_w + gap_x) * 2, start_y, tile_w, tile_h,
+      FARBE_SPIEL_TYCOON, "Tycoon", SPIEL_TYCOON };
+    spiele_kacheln[3] = { start_x + (tile_w + gap_x) * 3, start_y, tile_w, tile_h,
+      FARBE_SPIEL_SUDOKU, "Sudoku", SPIEL_SUDOKU };
+
+    int y2 = start_y + tile_h + gap_y;
+    spiele_kacheln[4] = { start_x, y2, tile_w, tile_h,
+      FARBE_SPIEL_MEMORY, "Memory", SPIEL_MEMORY };
+    spiele_kacheln[5] = { start_x + (tile_w + gap_x), y2, tile_w, tile_h,
+      FARBE_SPIEL_VIER_GEWINNT, "4 Gewinnt", SPIEL_VIER_GEWINNT };
+    spiele_kacheln[6] = { start_x + (tile_w + gap_x) * 2, y2, tile_w, tile_h,
+      FARBE_SPIEL_AIR_HOCKEY, "Air Hockey", SPIEL_AIR_HOCKEY };
+    spiele_kacheln[7] = { start_x + (tile_w + gap_x) * 3, y2, tile_w, tile_h,
+      FARBE_SPIEL_TETRIS, "Tetris", SPIEL_TETRIS };
+  } else {
+    // Seite 2/2 – Breakout + freie Plaetze
+    spiele_kacheln[0] = { start_x, start_y, tile_w, tile_h,
+      FARBE_SPIEL_BREAKOUT, "Breakout", SPIEL_BREAKOUT };
+    spiele_kacheln[1] = { start_x + (tile_w + gap_x), start_y, tile_w, tile_h,
+      FARBE_SPIEL_PLATZ, "---", SPIEL_KEINS };
+    spiele_kacheln[2] = { start_x + (tile_w + gap_x) * 2, start_y, tile_w, tile_h,
+      FARBE_SPIEL_PLATZ, "---", SPIEL_KEINS };
+    spiele_kacheln[3] = { start_x + (tile_w + gap_x) * 3, start_y, tile_w, tile_h,
+      FARBE_SPIEL_PLATZ, "---", SPIEL_KEINS };
+
+    int y2 = start_y + tile_h + gap_y;
+    spiele_kacheln[4] = { start_x, y2, tile_w, tile_h,
+      FARBE_SPIEL_PLATZ, "---", SPIEL_KEINS };
+    spiele_kacheln[5] = { start_x + (tile_w + gap_x), y2, tile_w, tile_h,
+      FARBE_SPIEL_PLATZ, "---", SPIEL_KEINS };
+    spiele_kacheln[6] = { start_x + (tile_w + gap_x) * 2, y2, tile_w, tile_h,
+      FARBE_SPIEL_PLATZ, "---", SPIEL_KEINS };
+    spiele_kacheln[7] = { start_x + (tile_w + gap_x) * 3, y2, tile_w, tile_h,
+      FARBE_SPIEL_PLATZ, "---", SPIEL_KEINS };
+  }
+
+  spiel_seite_w = 56;
+  spiel_seite_h = HEADER_HOEHE - 6;
+  spiel_seite_x = (SCREEN_W - spiel_seite_w) / 2;
+  spiel_seite_y = 3;
+}
+
+void spiele_seite_anzeigen() {
+  // "1/2" bzw. "2/2" mittig im Header – antippen wechselt die Seite
+  tft.fillRoundRect(spiel_seite_x, spiel_seite_y, spiel_seite_w, spiel_seite_h, 3,
+                    tft.color565(55, 60, 70));
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, tft.color565(55, 60, 70));
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%d/2", spiel_seite + 1);
+  tft.drawString(buf, spiel_seite_x + spiel_seite_w / 2, spiel_seite_y + spiel_seite_h / 2, 1);
+}
+
+void spieleseite_zeichnen() {
+  spieleseite_layout_aufbauen();
+  for (int i = 0; i < 8; i++) {
+    SpielKachel &k = spiele_kacheln[i];
+    tft.fillRoundRect(k.x, k.y, k.breite, k.hoehe, 8, k.farbe);
+    uint16_t rahmen = (blink_kachel_index == i) ? FARBE_RAHMEN_AKTIV : FARBE_RAHMEN;
+    tft.drawRoundRect(k.x, k.y, k.breite, k.hoehe, 8, rahmen);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(FARBE_TEXT, k.farbe);
+    tft.drawString(k.name, k.x + k.breite / 2, k.y + k.hoehe / 2, 1);
+  }
+  spiele_seite_anzeigen();
+}
+
+void spieleseite_touch_behandeln() {
+  // Seitenzahl antippen -> Seite wechseln (1 <-> 2)
+  if (touch_x >= spiel_seite_x && touch_x <= spiel_seite_x + spiel_seite_w &&
+      touch_y >= spiel_seite_y && touch_y <= spiel_seite_y + spiel_seite_h) {
+    spiel_seite = 1 - spiel_seite;
+    blink_kachel_index = -1;
+    bildschirm_komplett_neu_zeichnen();
+    return;
+  }
+
+  for (int i = 0; i < 8; i++) {
+    SpielKachel &k = spiele_kacheln[i];
+    if (touch_x >= k.x && touch_x <= k.x + k.breite &&
+        touch_y >= k.y && touch_y <= k.y + k.hoehe) {
+      blink_kachel_index = i;
+      blink_start_zeit = millis();
+      kachel_rahmen_zeichnen(k.x, k.y, k.breite, k.hoehe, FARBE_RAHMEN_AKTIV);
+      if (k.spiel_id != SPIEL_KEINS) {
+        spiel_aktiv = k.spiel_id;
+      }
+      return;
+    }
+  }
+}

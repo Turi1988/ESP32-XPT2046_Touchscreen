@@ -1,0 +1,297 @@
+# Changelog
+
+Alle wesentlichen Änderungen an diesem Projekt werden in dieser Datei dokumentiert.
+
+Format pro Eintrag:
+
+```
+## YYYY-MM-DD  (Version / Hinweis optional)
+
+- Kurze Beschreibung der Änderung oder des neuen Features
+- ...
+```
+
+Die Version muss nicht bei jedem Eintrag erhöht werden. Das Datum ist die maßgebliche Sortierung.
+Einträge weiter in der Vergangenheit sind aus GitHub-Commits, Dateinamen (V1.1 → V1.4 → V1.5) und dem aktuellen Code rekonstruiert.
+
+---
+
+
+## 2026-10-18  (V2.3 – Config-Persistenz, LED-Test/Verläufe, WLED)
+
+### Allgemein
+- **Alle Einstellungen** werden auf der SD gespeichert und nach dem Start wiederhergestellt:
+  - `/config.txt`: Rotation, Standby, Boot, Touch-Kalibrierung (`txmin/txmax/tymin/tymax`), LED-*, Feedback-*
+  - `/temp_offset.txt`: Temperatur-Offsets
+  - `/wled_devices.txt`: gespeicherte WLED-Boards (Name|IP|Ambient-Sync)
+- Touch-Kalibrierung wird nach Abschluss automatisch in die Config geschrieben
+
+### Einstellungen → LED
+- **Einzel-LED-Test**: Buttons **WLAN / BT / SD / Akku / OTA / Allg** – leuchten die jeweilige LED kurz in Funktionsfarbe
+- Weiterhin **Test-Sequenz** (Lauf durch alle LEDs)
+- **Ambient-Farbverläufe**: drei neue Buttons unter Ambient
+  - **Regenbg.** (Regenbogen über den Strip)
+  - **Sonne** (Sonnenuntergang Orange→Rot→Violett)
+  - **Ozean** (Cyan→Blau→Türkis)
+  - Nochmal tippen schaltet den Verlauf aus; Farbwahl/Animation deaktiviert den Verlauf
+
+### Programme → WLED (neu)
+- Neue Kachel **WLED** auf Programme-Seite 2
+- Geräteliste mit Name + IP, **Del**, Checkbox **Ambient-Sync**
+- Hinzufügen: IP-Tastatur → Name-Tastatur, Speicherung auf SD
+- Steuer-UI pro Board: An/Aus, Helligkeit, 10 Farben, 8 Effekte (Solid/Blink/Breathe/Rainbow/Fire/Meteor/Plasma/Candle)
+- JSON-API `http://IP/json/state` und Info über `/json/info`
+- **Ambient-Sync**: ausgewählte Boards folgen Farbe/Helligkeit des lokalen Ambient-Lichts (bei LED-Einstellungsänderung)
+
+### Version
+- Firmware **V2.3**, Hauptdatei `esp32_tft_main_V2.3.ino`
+
+---
+
+
+## 2026-10-18  (V2.4 – Web-UI, SD-Browser, LED-Layout)
+
+### Web-Oberfläche
+- Startseite `/` mit Struktur: Systeminfos (IP, SSID, RSSI, Heap, Uptime, SD, Akku), aktuelle Einstellungen, Navigation
+- **`/settings`**: Standby, Rotation, Boot, LED (Aktiv/Ambient/Status/Leiste/Helligkeit/RGB/Animation/Verlauf) – speichert auf SD
+- **`/sd`**: Dateibrowser (Ordner navigieren, Download) – behebt bisheriges **404**
+- **`/sd/download?path=`**: Datei-Download
+- `/update` OTA unverändert, optisch an UI angepasst
+
+### LED-Einstellungen (Display 320×240)
+- Layout **neu komprimiert**, damit nichts aus dem Bild rutscht
+- Steuerung: 4 kompakte Zeilen + Helligkeit/Sequenz + Einzel-LED-Test in einer Zeile
+- Ambient: Farben, Animation und Verläufe vollständig sichtbar unterhalb des Headers
+- Ursache der Abschneidung: zu große Zeilenabstände nach zusätzlichen Buttons (nutzbare Höhe nur ~218 px)
+
+### Version
+- Firmware **V2.4**, Hauptdatei `esp32_tft_main_V2.4.ino`
+
+---
+
+## 2026-10-18  (V2.2 – LED-Effekte, UI, Boot-Logos, Flash)
+
+### LED
+- **Event-System** (`led_fx_*`): kurze Effekte überschreiben Status/Ambient
+  - Success (äußere 2 LEDs grün), Fail (rot pulsierend), Win, Level-up, Flash, Dice, Paint-Farbe
+- **Integrationen**: Tetris, Memory, Snake, Breakout, Tic Tac Toe, 4 Gewinnt, Würfel, Paint, Schalter
+- **Bugfix Ambient-Animation**: Button-IDs 30–32 kollidierten mit Farb-IDs 20–35 → jetzt **40–42**
+- **Boot-LED-Animation**: Auffüllen (Blau/Cyan) → Chase → warmes Aufleuchten → Fade
+
+### Menü / UI
+- **Gemeinsamer Kachel-Stil** `menu_kachel_zeichnen()` (Glanz, Rundung, Symbol + Label)
+- **Hauptmenü, Spiele, Programme** mit eigenen Symbolen (App-Icon-Stil)
+- **SD-Karte**: Kachel von Programme (Seite 2) nach **Einstellungen** verschoben; Home von SD zurück zu Einstellungen
+
+### Boot / Logos
+- Mehrere Bootlogos auf SD unter **`/boot/*.bmp`** (max. 12, 16-/24-Bit unkomprimiert)
+- Legacy weiterhin: `/turios_logo.bmp` im Root
+- **Einstellungen → Boot**: An/Aus, Modus **Fest** / **Rotierend**, Logo wählen (`<` / `>`)
+- Config: `boot`, `boot_mode`, `boot_idx` in `/config.txt`
+- PNG-Logo optional (`USE_BOOT_PNG 1` + PNGdec) – kostet Flash
+
+### Flash-Optimierung
+- `USE_BOOT_PNG` Standard **0** (BMP statt PNGdec)
+- `USE_ARDUINO_OTA` Standard **0** (Web-OTA `/update` bleibt aktiv)
+- PNGdec nicht mehr global in der Main-Datei eingebunden
+- `#pragma GCC optimize ("Os")` in den größten Quelldateien
+- **Sketch ~1,36 MB:** Default-Partition (1,25 MB) ist zu klein → Schema **„Minimal SPIFFS (1.9MB APP with OTA)“**
+- Optional IDE: Bluetooth **Disabled**, Core Debug Level **None**
+
+### Bugfixes
+- Namenskonflikt `led_fx_start` (Variable vs. Funktion) → Variable heißt `led_fx_t0`
+- Boot-SD-Zugriff über `tft.getSPIinstance()` (wie SD-Test)
+
+## 2026-10-17  (V2.2)
+
+- Firmware-Version: **V2.2** (`esp32_tft_main_V2.2.ino`)
+- **Zentrale Pin-Datei** `esp32-tft-pins.ino`: alle GPIOs an einer Stelle (Touch, SD, LED, Feedback, Akku)
+- **OTA / Netzwerk**
+  - `USE_ARDUINO_OTA` war in V2.2 zunächst 1; ab 2026-10-18 Standard wieder **0** (Flash)
+  - mDNS (`esp32-tft.local`) + HTTP- und Arduino-Service
+  - Web-OTA unverändert unter `/update`
+- **SD vor Bootscreen**
+  - längere Power-On-Pause, zweiter Mount-Versuch wenn erster scheitert
+  - Config und Bootlogo können so zuverlässiger von der SD geladen werden
+- **Hauptmenü-Kacheln** modernisiert (größere Rundung, farbige Icons + Label, App-Icon-Stil)
+- **Statusleiste**
+  - Icon-Reihenfolge = LED-Strip Index 0→4: WLAN → BT → SD → Akku(+%) → OTA
+  - LED 0 = erste LED am Data-In des Strips (Spannungs-/Signaleingang)
+  - Layout optimiert (kein Überlappen / kein Überstehen)
+  - Bei aktivem Ambient optional in Ambient-Farbe getönt
+  - Neue Option unter Einstellungen → LED → **Leiste** An/Aus (`led_header` in `/config.txt`)
+- **LED Animation**: Fest / Atem / Lauf wieder wählbar; Auswahl aktiviert Ambient automatisch; größere Buttons
+- **Touch-Kalibrierung**: Abbrechen-Button in die Mitte verschoben (keine Überlappung mit Ecke)
+- **Temp-Offsets**: robusteres Speichern/Laden (`/temp_offset.txt`, Remove+Rewrite, Dezimal-Komma)
+- README komplett auf V2.2 aktualisiert
+
+## 2026-10-17  (V2.1)
+
+- Firmware-Version: **V2.1**
+- **Akku-Messung** über GPIO35 (ADC): Prozentanzeige in der Statusleiste neben Akku-Icon
+  - Stufen-Icons: leer / 1/4 / 1/2 / 3/4 / voll
+  - Kalibrierung: `AKKU_MV_LEER` / `AKKU_MV_VOLL` in der Hauptdatei anpassen (Spannungsteiler)
+  - Messung alle 5 s, Mittelwert aus 8 Samples
+- **Vibrationsmotor + Buzzer** (neue Datei `esp32-tft-feedback.ino`)
+  - Pins nur oben in der Datei eintragen (`VIBE_PIN`, `BUZZER_PIN`, Standard 26 / 32)
+  - Vibration: kurz / lang / 2× kurz; Intensität 0–100 %
+  - Buzzer: kurz / lang / Warn-Ton; Lautstärke 0–100 %, Stumm-Schalter
+  - Automatische Akku-Warnung bei ≤25 % (2× kurz vibrieren + Warnton, einmalig bis >30 %)
+  - Einstellungen → neue Kachel **Feedback** (Tabs Vibration / Buzzer)
+  - Einstellungen werden in `/config.txt` gespeichert
+- **LED-Einstellungen**: zwei Registerkarten
+  - **Steuerung**: Aktiv / Ambient / Status / Helligkeit / Test-Sequenz
+  - **Ambient**: 16 Farben in 2 Reihen (bleiben im Display), Animation Fest / Atem / Lauflicht
+  - Animation und Farben werden auf SD gespeichert (`led_anim`, …)
+- **Paint**: Bestätigung „Bild gespeichert“ nur noch in der Werkzeugleiste – übermalt das Bild nicht mehr
+- Temp-Offsets und LED-Config wurden bereits auf SD persistiert (unverändert bestätigt)
+
+## 2026-10-17  (V2.0)
+
+- Firmware-Version: **V2.0**
+- **LED-Streifen** (SK6812/WS2814 RGBW, 6 LEDs, GPIO25 / D25, Color Order GRBW)
+  - Neue Datei: `esp32-tft-led.ino`
+  - LED-Adressen im Kopf kommentiert: 0=WLAN, 1=BT, 2=SD, 3=Akku, 4=OTA, 5=Allgemein
+  - Einstellungen → neue Kachel **LED**
+  - Menü: Aktiv An/Aus (Standard An), Ambient An/Aus + Farbpalette, Status-Modus An/Aus,
+    Helligkeit ± (0–100 %), Test-Sequenz
+  - Status-Modus spiegelt WLAN/BT/SD/Akku auf die LEDs (ca. 1×/s)
+  - Einstellungen werden in `/config.txt` gespeichert (led_aktiv, led_ambient, led_bri, …)
+  - Bibliothek: Adafruit NeoPixel (NEO_GRBW)
+
+## 2026-10-17  (V1.9)
+
+- Hauptdatei: `esp32_tft_main_V1.9.ino`
+- **Standard-Rotation 180°** (`bildschirm_rotation = 3`) beim Start
+- Programme → Info: **Versionsnummer** (FIRMWARE_VERSION "V1.9")
+- Einstellungen: neue Kachel **Boot** – Bootscreen An/Aus (gespeichert auf SD `/config.txt`)
+- Config auf SD: Rotation, Standby-Timeout und Boot-Flag (`/config.txt`)
+- Temp-Kalibrierung: Offsets werden auf SD gespeichert/geladen (`/temp_offset.txt`)
+- **Tetris**: Hauptmenü mit Start + **Startgeschwindigkeit** (Langsam/Normal/Schnell)
+- **Breakout**: Hauptmenü mit Start + **Startgeschwindigkeit** (Langsam/Normal/Schnell)
+- Flash-schonend: kein PNG/OTA-Zwang, kleine Menü-UIs
+
+## 2026-10-17  (V1.8)
+
+- Hauptdatei umbenannt: `esp32_tft_main_V1.8.ino`
+- Seitenanzeige Spiele/Programme: **nicht mehr in der Statusleiste**, sondern darunter (`< 1/2 >`) – kein Überlappen/Flackern mit Status-Icons
+- Kacheln etwas niedriger, damit die Seitenanzeige darunter Platz hat
+- Temp-Kalibrierung: Offset-Limit von ±5,0 °C auf **±15,0 °C** erweitert
+- Neues Spiel **Tic Tac Toe** (`esp32-tft-tictactoe.ino`, `SPIEL_TICTACTOE`) auf Spiele-Seite 2
+  - Menü: Singleplayer (vs. Computer) / Multiplayer / Highscores
+  - KI: gewinnen → blocken → Mitte → Ecke
+  - Highscore: Siege gegen die KI (`/highscores/tictactoe.txt`)
+  - Statusleiste/Home sichtbar
+
+## 2026-10-17
+
+- Home-Button: neues Haus-Icon im Stil der Statusleisten-Icons (statt klobigem „H“-Button)
+- Home-Icon wird bei jedem Header-Update mitgezeichnet (1-s-Refresh), damit es in Spielen nicht verschwindet
+- Snake / Tycoon: nach `fillScreen` wieder `header_zeichnen()` – Home-Button bleibt sichtbar
+- Snake-Kopfzeile: Punkte/HS unter dem globalen Header statt Header zu überschreiben
+- Tetris: Spielfeld horizontal zentriert (Feld + Info-Spalte)
+- Tetris: Pause-Button unter Score/Level/Lines, nicht mehr über „NEXT“
+- Tetris: „NEXT“ → „Naechster Stein“ (deutsch)
+- Tetris: Score-Bereich wird vor dem Neuzeichnen geleert (keine Geisterziffern)
+- Einstellungen: neue Kachel **Display** – Bildschirm + Touch 0° / 180° drehen
+- Einstellungen-Übersicht: Layout 3+2 Kacheln (Standby, Uhrzeit, Touch, Highscores, Display)
+
+- **Spiele-Menü**: zwei Seiten (1/2, 2/2) – Seitenzahl mittig in der Kopfleiste antippen wechselt
+- Seite 1: Snake, Pipe Mania, Tycoon, Sudoku, Memory, 4 Gewinnt, Air Hockey, Tetris
+- Seite 2: Breakout + 7 freie Platzhalter-Kacheln für weitere Spiele
+- **Programme-Menü**: unverändert zwei Seiten mit Seitenzahl-Umschaltung (bereits vorhanden)
+- Neues Spiel **Breakout** (`esp32-tft-breakout.ino`, `SPIEL_BREAKOUT`)
+  - Schläger unten folgt dem Finger (kontinuierlicher Touch)
+  - Ball, bunte Ziegel (normale + harte mit 2 Treffern), 5 Level
+  - Leben, Score, Level-Bonus, Highscore auf SD (`/highscores/breakout.txt`)
+  - Statusleiste/Home bleiben sichtbar
+  - Einstellungen → Highscores löschen kennt Breakout-HS
+
+- **Flash-Optimierung** (Sketch war >100 % Programmspeicher):
+  - `USE_BOOT_PNG 0` (Standard): PNGdec-Logo deaktiviert, Text-Bootscreen – großer Flash-Gewinn
+  - `USE_ARDUINO_OTA 0` (Standard): nur noch Web-OTA, kein ArduinoOTA-Bibliothekscode
+  - Breakout kompakter, Level prozedural (keine großen Level-Arrays)
+  - Serial-Debug-Ausgaben in Main/SD/WLAN stark reduziert
+  - OTA-HTML-Seite gekürzt
+  - Zum Reaktivieren: in `esp32-tft-boot.ino` bzw. `esp32-tft-netzwerk.ino` auf `1` setzen (braucht ggf. größeres Partition-Schema)
+
+
+- Einstellungen: neue Kachel **Temp.** – Kalibrier-Offset pro Sensor (− / + in 0,1 °C)
+  - Wohnzimmer, Schlafzimmer, Balkon, Serverschrank
+  - Anzeige = Messwert + Offset (Bereich −5,0 … +5,0)
+
+- Flash: Netzwerk-Webserver auf reines Web-OTA reduziert (kein SD-Browser, kein mDNS)
+- Flash: restliche Serial-Debug-Ausgaben in Temp/Wetter/Schalter entfernt
+
+## 2026-10-05
+
+- Statusleiste: Icons WLAN / Bluetooth / SD / Akku / OTA in der Kopfzeile (Geometrie, 1-s-Update)
+- Alter Platzhalter-Button "-" in der Kopfleiste entfernt, nur noch Home "H"
+
+- README komplett neu aufgesetzt: klare Projektbeschreibung, Pin-Übersicht, logischer Menübaum, Dateistruktur und strukturierte Ideen-Liste
+- Neue Datei `CHANGELOG.md` eingeführt (dieser Verlauf)
+- Menüstruktur dokumentiert (Boot → Hauptmenü → 6 Zweige inkl. Spiele & Programme mit 2 Seiten)
+- Pin-Belegung (gemeinsamer SPI-Bus für Display / Touch / SD) übersichtlich festgehalten
+- Bestehende Ideen und Verbesserungsvorschläge aus der alten README geordnet und als Checkbox-Liste übernommen
+- **SD-Karte** aus dem Hauptmenü entfernt → Programme Seite 2 (neben Netzwerk)
+- Neue Hauptmenü-Kachel **Einstellungen** (`view_index == 7`, Datei `esp32-tft-einstellungen.ino`)
+- Einstellungen-Unterseiten: Standby, Uhrzeit, Touch, Highscores + Neustart-Button
+- Standby-Timeout als Variable `standby_minuten` (0 = aus, wählbar 5/10/15/30 min)
+- Uhrzeit/Datum manuell setzbar (+/−) sowie NTP-Aktualisierung
+- Touch-4-Punkt-Kalibrierung (Rohwerte TOUCH_ROH_* jetzt Variable)
+- Highscores: bekannte HS-Dateien auf SD löschen (mit Bestätigung)
+- System-Neustart per Button (`ESP.restart()`)
+
+---
+
+## 2026-10-04  (V1.5)
+
+- Tetris integriert (`esp32-tft-tetris.ino`), Kachel 8 im Spiele-Menü
+- Highscore für Tetris auf SD: `/tetris_hs.txt`
+- Programme auf zwei Seiten umgestellt (1/2 und 2/2), Seitenzahl in der Kopfleiste tappable
+- Neue Programmkachel **Netzwerk** (Seite 2): WLAN-Scan (2,4/5 GHz + Verschlüsselung), Bluetooth-Hinweis, LAN-Info
+- Paint: Disketten-Button speichert BMP nach `/paint/` auf der SD-Karte
+- Bootscreen: Logo `/turios_logo_2c.png` von SD (PNGdec), ca. 3 s
+- Hauptdatei auf `esp32_tft_main_V1.5.ino` angehoben
+- Ältere Hauptdatei `esp32_tft_main_V1.1.ino` aus dem Repo entfernt
+
+---
+
+## 2026-10-04  (V1.4)
+
+- Hauptdatei `esp32_tft_main_V1.4.ino` hochgeladen
+- Netzwerk-Dienste fertiggestellt (`esp32-tft-netzwerk.ino`):
+  - ArduinoOTA (Update aus der Arduino-IDE über Netzwerk-Port)
+  - Web-OTA (`http://esp32-tft.local/update`)
+  - SD-Zugriff über Browser (`http://esp32-tft.local/sd` – Dateiliste + Download)
+  - Statusseite mit IP, SSID, Heap
+- `secrets.h` + `secrets_example.h` eingeführt (WLAN, Home-Assistant-Token usw.)
+- Highscore-Ordner (`highscores/`) mit Vorlagen für Snake, Pipe Mania, Memory, Sudoku (easy/mittel/schwer) angelegt
+- Schalter-Entity auf Smart-Plug umgestellt
+- README um erledigte Punkte (OTA, SD-Netzwerk, secrets) und weitere Ideen ergänzt
+
+---
+
+## 2026-10-04  (V1.1 – Erster großer Upload)
+
+- Erster umfangreicher Code-Stand als Mehrdatei-Sketch hochgeladen
+- Hauptdatei `esp32_tft_main_V1.1.ino`
+- Grundgerüst: Kopfleiste, Hauptmenü (6 Kacheln), Touch, Standby
+- Home-Assistant-Anbindung:
+  - Temperaturen (`esp32-tft-temp.ino`)
+  - Wetter + 3-Tage-Vorschau (`esp32-tft-wetter.ino`)
+  - Schalter (`esp32-tft-schalter.ino`)
+- Spiele-Übersicht + Spiele:
+  - Snake, Pipe Mania (Rohr), Tycoon, Sudoku, Memory, 4 Gewinnt, Air Hockey
+- Programme-Übersicht:
+  - Paint, Rechner, Stoppuhr, Timer, Dateien, Würfel, Lampe, Info
+- SD-Karten-Test und Dateien-Browser
+- Tools-Sammlung (Stoppuhr, Timer, Würfel, Lampe, Info)
+
+---
+
+## 2026-10-03
+
+- Repository angelegt
+- Initial-Commit mit Platzhalter-README  
+  („ESP32 Projekt zum verbinden eines 2.8 tft 240x320 ili9341 XPT2046_Touchscreen.“)

@@ -55,7 +55,6 @@ Spiele:
 Spielfeld ist immernoch gequetscht
 - Bricks, Tetris
 
+## Versionsarchiv
 
-
-
-
+Die vollständigen Firmware-Snapshots aus dem ZIP liegen getrennt unter [`versions/`](versions/). Die Übersicht beschreibt den Inhalt, die verfügbaren Stände und die fehlenden Versionslücken. Der jeweils archivierte Arduino-Sketch bleibt unverändert; Zugangsdaten aus `secrets.h` sind ausgeschlossen. Siehe [Versionsübersicht](versions/README.md).

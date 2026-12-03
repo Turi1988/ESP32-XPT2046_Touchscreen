@@ -1,0 +1,36 @@
+# ESP32 TFT – Versionenübersicht
+
+Dieses Archiv ergänzt das bestehende Repository um die vollständigen Firmware-Stände aus `esp32-tft.zip`. Jeder Stand liegt in einem eigenen Ordner, dessen Name zum Hauptsketch passt. So bleibt jede Version separat in der Arduino-IDE öffnbar.
+
+## Enthaltene Stände
+
+| Stand | Hauptsketch | Überblick |
+| --- | --- | --- |
+| V1.0 (27.09.2026) | `esp32_tft_main_V1_20260927214702.ino` | Früher Grundstand mit Spiele-, Temperatur-, Wetter- und Schaltermodulen. |
+| V1.1 | `esp32_tft_main_V1.1.ino` | Früher vollständiger Snapshot; die Archivdateien zeigen gegenüber V1.0 keine zusätzlichen Moduldateien. |
+| V1.4 | `esp32_tft_main_V1.4.ino` | Datei-/SD- und Netzwerkmodule, Paint, Rechner und zusätzliche Programme; README dokumentiert Netzwerkdienste und OTA. |
+| V1.5 | `esp32_tft_main_V1.5.ino` | Bootscreen/Logo und Menüerweiterungen. Im ZIP lag dieser Stand im Ordner `esp32_tft_main_V1.5o`. |
+| V1.6 | `esp32_tft_main_V1.6.ino` | Einstellungsmenü und Tetris. |
+| V1.7 | `esp32_tft_main_V1.7.ino` | Breakout ergänzt. |
+| V1.8 | `esp32_tft_main_V1.8.ino` | Tic-Tac-Toe ergänzt. |
+| V2.0 | `esp32_tft_main_V2.ino` | LED-Modul und Beleuchtungsfunktionen. |
+| V2.1 | `esp32_tft_main_V2.1.ino` | Feedback über Vibrationsmotor und Buzzer. |
+| V2.2 | `esp32_tft_main_V2.2.ino` | Zentrale Pin-Konfiguration. |
+| V2.3 | `esp32_tft_main_V2.3.ino` | WLED-Integration. |
+| V2.4 | `esp32_tft_main_V2.4.ino` | Web-Oberfläche, SD-Dateibrowser und LED-Layout laut Changelog. |
+| V2.5 | `esp32_tft_main_V2.5.ino` | Neuester vollständiger Hauptsketch im Archiv; ergänzt ein Icon-Modul. Die mitgelieferte README nennt noch V2.4, deshalb ist der Versionsname hier am Hauptsketch ausgerichtet. |
+
+Die Beschreibungen stammen aus Dateinamen, Moduländerungen und den mitgelieferten README-/Changelog-Dateien. V1.2 und V1.3 erscheinen zwar als Ordnernamen im ZIP, enthalten dort aber keinen vollständigen Hauptsketch und werden daher nicht als vollständige Code-Stände aufgeführt.
+
+## Ordner öffnen
+
+Öffne in der Arduino-IDE den Ordner des gewünschten Standes oder direkt die passende `.ino`-Datei. Die Hauptdatei und die dazugehörigen Module liegen gemeinsam in diesem Ordner.
+
+Beispiel: `versions/esp32_tft_main_V2.5/esp32_tft_main_V2.5.ino`
+
+## Zugangsdaten und Laufzeitdateien
+
+Dateien namens `secrets.h` aus dem Archiv wurden ausgelassen, da sie echte WLAN-/Home-Assistant-Werte enthalten. Als Vorlage liegt `secrets_example.h` in den jeweiligen Versionen. Kopiere diese lokal zu `secrets.h` und trage dort deine Werte ein. `secrets.h` wird durch die Repository-Regeln ignoriert.
+
+Verschachtelte Backup-Kopien, IDE-Metadaten und Highscore-/Laufzeitdaten wurden nicht als weitere Versionen übernommen. Die Übersicht enthält die 13 eindeutigen vollständigen Hauptsketch-Stände aus dem ZIP.
+

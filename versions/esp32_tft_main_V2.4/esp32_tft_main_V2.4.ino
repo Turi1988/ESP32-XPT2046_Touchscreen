@@ -1,0 +1,1426 @@
+#pragma GCC optimize ("Os")
+// ============================================================================
+//  ESP32 TFT HAUPTPROGRAMM - GRUNDGERUEST (VERKNUEPFT MIT ALLEN SEITEN)
+//  Kopfleiste + Hauptmenü + Standby (Uhr/Wetter/3Tage/Temp) + Bootscreen + Touch
+//  Bibliotheken: TFT_eSPI, XPT2046_Touchscreen, SPI, WiFi, FS, SD,
+//                ArduinoOTA, WebServer, ESPmDNS, Update
+//  Zeitquelle: NTP ueber WLAN
+//
+//  NETZWERK (siehe esp32-tft-netzwerk.ino):
+//  - ArduinoOTA  -> Update aus der Arduino-IDE (Netzwerk-Port)
+//  - Web-OTA     -> http://<ip>/update  oder  http://esp32-tft.local/update
+//  - SD-Zugriff  -> http://<ip>/sd       Dateien anzeigen + Download
+//
+//  PIN-BELEGUNG: siehe esp32-tft-pins.ino (zentrale Stelle aller GPIOs)
+//  Touch / SD / LED / Feedback / Akku sind dort definiert.
+// ============================================================================
+
+#include <TFT_eSPI.h>
+#include <SPI.h>
+#include <WiFi.h>
+#include <time.h>
+#include <XPT2046_Touchscreen.h>
+#include "FS.h"
+#include "SD.h"
+#include "secrets.h"
+// PNGdec nur optional in esp32-tft-boot.ino (USE_BOOT_PNG) – spart Flash
+
+// Fallback-Pins falls pins.ino noch nicht geladen (Arduino-Reihenfolge)
+#ifndef TOUCH_CS_PIN
+#define TOUCH_CS_PIN   27
+#endif
+#ifndef SD_CS_PIN
+#define SD_CS_PIN      14
+#endif
+#ifndef AKKU_ADC_PIN
+#define AKKU_ADC_PIN   35
+#endif
+#ifndef AKKU_MV_LEER
+#define AKKU_MV_LEER   3000
+#endif
+#ifndef AKKU_MV_VOLL
+#define AKKU_MV_VOLL   4200
+#endif
+
+TFT_eSPI tft = TFT_eSPI();
+
+// ----------------------------------------------------------------------------
+//  TOUCH-CONTROLLER EINRICHTEN
+// ----------------------------------------------------------------------------
+XPT2046_Touchscreen touchscreen(TOUCH_CS_PIN);
+
+// Rohe Touch-Rueckgabewerte des XPT2046 liegen typischerweise zwischen circa
+// 200 und 3900. Diese Werte ggf. anhand des seriellen Monitors feinjustieren,
+// falls die Touch-Position nicht genau zum Angezeigten passt.
+// Touch-Rohkalibrierung (laufzeitveraenderbar unter Einstellungen → Touch)
+int TOUCH_ROH_X_MIN = 200;
+int TOUCH_ROH_X_MAX = 3900;
+int TOUCH_ROH_Y_MIN = 200;
+int TOUCH_ROH_Y_MAX = 3900;
+
+// Letzte Rohwerte (fuer Kalibrierung)
+int touch_roh_x = 0;
+int touch_roh_y = 0;
+
+// ============================================================================
+//  EINSTELLUNGSBEREICH - HIER SPAETER EIGENE WERTE EINTRAGEN
+// ============================================================================
+
+// WLAN kommt aus secrets.h – hier nur NTP
+const char* NTP_SERVER = "pool.ntp.org";
+const char* ZEITZONE   = "CET-1CEST,M3.5.0,M10.5.0/3";
+
+// ---------- Bildschirmgroesse (Querformat) ----------
+#define SCREEN_W 320
+#define SCREEN_H 240
+
+// ---------- Touch Kalibrierung ----------
+uint16_t calData[5] = { 275, 3620, 264, 3532, 1 };
+
+#define HEADER_HOEHE 22
+
+// Standby-Timeout in Minuten (0 = aus). Aenderbar unter Einstellungen.
+int standby_minuten = 10;
+
+// Bildschirm-Rotation: 1 = normal (Querformat), 3 = 180° gedreht.
+// Standard ab V1.9: 180° (3). Aenderbar unter Einstellungen → Display.
+int bildschirm_rotation = 3;
+
+// Bootscreen anzeigen? (Aenderbar unter Einstellungen → Boot)
+bool boot_screen_aktiv = true;
+// Boot-Logo: Mode/Index in esp32-tft-boot.ino (boot_mode, boot_idx)
+
+// Firmware-Version (Anzeige auf Info-Seite)
+#define FIRMWARE_VERSION "V2.4"
+
+// ---------- Akku-Messung (GPIO siehe esp32-tft-pins.ino) ----------
+// Pin idealerweise über Spannungsteiler 2:1 an Batterie-Plus.
+// OHNE Teiler: Li-Ion 4.2 V am ADC kann den ESP32 beschädigen!
+int     status_akku_prozent = 100; // 0…100
+// status_akku: 0=leer, 1=1/4, 2=1/2, 3=3/4, 4=voll (Anzeige)
+
+// ============================================================================
+//  FARBEN (RGB565 - ueber TFT_eSPI Makro erzeugt)
+// ============================================================================
+
+#define FARBE_HINTERGRUND   tft.color565(10, 26, 51)
+#define FARBE_HEADER        tft.color565(45, 45, 50)
+#define FARBE_TEXT          tft.color565(255, 255, 255)
+#define FARBE_RAHMEN        tft.color565(170, 170, 170)
+#define FARBE_RAHMEN_AKTIV  tft.color565(255, 210, 0)
+
+// Moderne Kachel-Farben (kräftiger, App-Icon-Stil)
+#define FARBE_MENU_TEMPERATUREN tft.color565(40, 160, 90)
+#define FARBE_MENU_WETTER       tft.color565(40, 120, 210)
+#define FARBE_MENU_SPIELE       tft.color565(220, 130, 40)
+#define FARBE_MENU_SCHALTER     tft.color565(150, 70, 190)
+#define FARBE_MENU_EINSTELLUNGEN tft.color565(100, 110, 140)
+#define FARBE_MENU_PROGRAMME    tft.color565(30, 160, 150)
+
+// ============================================================================
+//  SPIEL-KENNUNGEN
+//  Zentral hier definiert, damit sie beim Zusammenbau durch die Arduino-IDE
+//  (Reihenfolge: Hauptdatei zuerst, dann alphabetisch) bereits bekannt sind,
+//  bevor esp32-tft-spiele.ino und die einzelnen Spiele-Dateien sie benutzen.
+//  -1 = kein Spiel aktiv (wir sind auf der Uebersichtsseite)
+// ============================================================================
+#define SPIEL_KEINS        -1
+#define SPIEL_SNAKE          0
+#define SPIEL_PIPE_MANIA     1
+#define SPIEL_TYCOON         2
+#define SPIEL_SUDOKU         3
+#define SPIEL_MEMORY         4
+#define SPIEL_VIER_GEWINNT   5
+#define SPIEL_AIR_HOCKEY     6
+#define SPIEL_TETRIS         7
+#define SPIEL_BREAKOUT       8
+#define SPIEL_TICTACTOE      9
+
+int spiel_aktiv = SPIEL_KEINS;
+
+// Tetris-Typen hier im Hauptfile, damit Arduino-Prototypen sie kennen
+// (Arduino generiert Funktionsprototypen vor den Struct-Definitionen in anderen .ino)
+struct TetrisStein {
+  int art;
+  int x, y;
+  int rot;
+};
+struct TetrisHS {
+  int punkte;
+  char datum[18];
+};
+
+// Temp-Kalibrierung: Prototypen hier, damit Arduino sie vor
+// esp32-tft-einstellungen.ino kennt (alphabetische Dateireihenfolge).
+float temp_offset_lesen(int idx);
+void temp_offset_aendern(int idx, float delta);
+void temp_offset_speichern();
+void temp_offset_laden();
+void config_laden();
+void config_speichern();
+
+// ============================================================================
+//  PROGRAMM-KENNUNGEN (Untermenue "Programme", view_index == 6)
+// ============================================================================
+#define PROG_KEINS      -1
+#define PROG_PAINT       0
+#define PROG_RECHNER     1
+#define PROG_STOPPUHR    2
+#define PROG_TIMER       3
+#define PROG_DATEIEN     4
+#define PROG_WUERFEL     5
+#define PROG_LAMPE       6
+#define PROG_INFO        7
+#define PROG_NETZWERK    8
+#define PROG_SD          9
+#define PROG_WLED       10
+
+int prog_aktiv = PROG_KEINS;
+
+// ----------------------------------------------------------------------------
+//  EINSTELLUNGS-KENNUNGEN (Untermenue "Einstellungen", view_index == 7)
+// ----------------------------------------------------------------------------
+#define EINST_KEINS       -1
+#define EINST_STANDBY      0
+#define EINST_UHRZEIT      1
+#define EINST_TOUCH        2
+#define EINST_HIGHSCORES   3
+#define EINST_DISPLAY      4
+#define EINST_TEMP         5
+#define EINST_BOOT         6
+#define EINST_LED          7
+#define EINST_FEEDBACK     8
+#define EINST_SD           9
+
+int einst_aktiv = EINST_KEINS;
+// Wenn SD-Seite (view 5) aus Einstellungen geöffnet wurde → Home zurück dorthin
+int sd_parent_view = 0;
+
+// LED-Prototypen (esp32-tft-led.ino)
+void led_init();
+void led_aktualisieren();
+void led_status_zeichnen();
+void led_config_anwenden(const String& key, const String& val);
+void led_config_schreiben(File& f);
+void led_fx_success();
+void led_fx_fail();
+void led_fx_win();
+void led_fx_levelup();
+void led_fx_flash(uint8_t r, uint8_t g, uint8_t b, unsigned long ms);
+void led_fx_dice(int augen_summe);
+void led_fx_paint565(uint16_t c);
+void led_boot_animation(unsigned long dauer_ms);
+void wled_ambient_sync();
+void wled_laden();
+void wled_starten();
+void wled_zeichnen();
+void wled_touch_behandeln();
+void boot_logos_scannen();
+const char* boot_logo_name(int idx);
+extern int boot_mode;
+extern int boot_idx;
+extern int boot_logos_anzahl;
+void einst_led_zeichnen();
+void einst_led_touch_behandeln();
+
+// Feedback-Prototypen (esp32-tft-feedback.ino)
+void feedback_init();
+void vibe_kurz();
+void vibe_lang();
+void vibe_doppelt_kurz();
+void buzzer_kurz();
+void buzzer_lang();
+void feedback_akku_warn_25();
+void feedback_akku_warn_reset();
+void feedback_config_anwenden(const String& key, const String& val);
+void feedback_config_schreiben(File& f);
+void einst_feedback_zeichnen();
+void einst_feedback_touch_behandeln();
+
+// Akku
+void akku_aktualisieren();
+
+// ============================================================================
+//  SD-TESTSTAND (von esp32-tft-sd.ino und esp32-tft-dateien.ino genutzt)
+//  Hier im Hauptfile, weil die Arduino-IDE Dateien alphabetisch anhaengt
+//  und dateien.ino sonst vor der Struktur-Definition kaeme.
+// ============================================================================
+#define SD_MAX_DATEIEN 6
+
+struct SdDateiInfo {
+  char name[24];
+  uint32_t groesse;
+  bool ist_ordner;
+};
+
+struct SdTestStand {
+  bool mount_ok;
+  bool write_ok;
+  bool read_ok;
+  uint8_t kartentyp;
+  uint64_t groesse_bytes;
+  uint64_t benutzt_bytes;
+  uint32_t spi_hz;
+  char meldung[96];
+  int dateianzahl;
+  SdDateiInfo dateien[SD_MAX_DATEIEN];
+};
+
+SdTestStand sd_stand;
+
+// ============================================================================
+//  GLOBALE ZUSTANDSVARIABLEN
+// ============================================================================
+
+int view_index = 0;
+
+unsigned long letzte_touch_zeit = 0;
+bool standby_aktiv = false;
+int standby_unteransicht = 0;
+unsigned long standby_letzter_wechsel = 0;
+#define STANDBY_WECHSEL_INTERVALL 20000
+
+int touch_x = 0;
+int touch_y = 0;
+bool touch_gerade_gedrueckt = false;
+bool touch_wurde_losgelassen = true;
+
+int blink_kachel_index = -1;
+unsigned long blink_start_zeit = 0;
+#define BLINK_DAUER_MS 200
+
+// ============================================================================
+//  STRUKTUR FUER EINE HAUPTMENUE-KACHEL
+// ============================================================================
+struct MenuKachel {
+  int x, y, breite, hoehe;
+  uint16_t farbe;
+  const char* name;
+  int ziel_view;
+};
+
+MenuKachel hauptmenu_kacheln[6];
+
+// ============================================================================
+//  SETUP
+// ============================================================================
+void setup() {
+  Serial.begin(115200);
+
+  // CS-Leitungen inaktiv (HIGH), bevor irgendwer den SPI-Bus anfasst.
+  // GPIO14 hat beim Boot einen Pulldown - ohne das wuerde der SD-Slot
+  // waehrend tft.init() mitselektiert.
+  pinMode(TOUCH_CS_PIN, OUTPUT);
+  digitalWrite(TOUCH_CS_PIN, HIGH);
+  pinMode(SD_CS_PIN, OUTPUT);
+  digitalWrite(SD_CS_PIN, HIGH);
+#ifdef TFT_CS
+  pinMode(TFT_CS, OUTPUT);
+  digitalWrite(TFT_CS, HIGH);
+#endif
+
+  tft.init();
+  tft.setRotation(bildschirm_rotation);
+  tft.fillScreen(tft.color565(8, 16, 32));
+
+  // Touch-Controller einrichten. Er teilt sich SCK/MOSI/MISO mit dem Display,
+  // braucht aber ein eigenes CS-Pin (siehe TOUCH_CS_PIN oben).
+  touchscreen.begin();
+  touchscreen.setRotation(bildschirm_rotation);
+
+  // SD-Karte braucht nach Power-On etwas Zeit (Spannung stabilisieren).
+  // Längere Pause + robuster Mount, damit Config/Bootlogo verfügbar sind.
+  delay(350);
+
+  // SD zuerst mounten, dann Config (Rotation/Boot/Standby/Temp-Offsets/LED)
+  sd_test_ausfuehren();
+  // Falls erster Mount scheiterte: noch einmal versuchen (kalte Karte / Bus)
+  if (!sd_stand.mount_ok) {
+    delay(200);
+    sd_test_ausfuehren();
+  }
+  config_laden();
+  temp_offset_laden();
+  wled_laden();
+  // Rotation aus Config anwenden
+  tft.setRotation(bildschirm_rotation);
+  touchscreen.setRotation(bildschirm_rotation);
+
+  // LED-Streifen (SK6812 RGBW – Pin in esp32-tft-pins.ino)
+  led_init();
+
+  // Vibration + Buzzer (Pins in esp32-tft-pins.ino / feedback.ino)
+  feedback_init();
+
+  // Erste Akku-Messung
+  analogSetPinAttenuation(AKKU_ADC_PIN, ADC_11db);
+  akku_aktualisieren();
+
+  // Bootscreen nur wenn aktiviert (SD sollte jetzt gemountet sein)
+  if (boot_screen_aktiv) {
+    boot_screen_zeigen();
+  }
+
+  // Layouts (kein Display noetig)
+  hauptmenu_layout_aufbauen();
+  temperaturseite_layout_aufbauen();
+  spieleseite_layout_aufbauen();
+  schalterseite_layout_aufbauen();
+  sdseite_layout_aufbauen();
+  programme_layout_aufbauen();
+
+  // WLAN + NTP + Wetter (kann einige Sekunden dauern)
+  wlan_und_zeit_einrichten();
+  wetterwerte_aktualisieren();
+  wettervorschau_aktualisieren();
+
+  // OTA + SD-Webserver starten (nur wenn WLAN steht)
+  netzwerk_dienste_einrichten();
+
+  letzte_touch_zeit = millis();
+  standby_letzter_wechsel = millis();
+
+  bildschirm_komplett_neu_zeichnen();
+}
+
+// ============================================================================
+//  WLAN VERBINDEN UND NTP-ZEIT HOLEN
+// ============================================================================
+void wlan_und_zeit_einrichten() {
+  WiFi.begin(WLAN_SSID, WLAN_PASSWORT);
+
+  unsigned long start_versuch = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start_versuch < 15000) {
+    delay(300);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    configTzTime(ZEITZONE, NTP_SERVER);
+    struct tm zeitinfo;
+    int versuche = 0;
+    while (!getLocalTime(&zeitinfo) && versuche < 20) {
+      delay(300);
+      versuche++;
+    }
+  }
+}
+// ============================================================================
+//  HAUPTMENUE LAYOUT AUFBAUEN
+// ============================================================================
+void hauptmenu_layout_aufbauen() {
+  // Moderneres Kachel-Raster: etwas runder, etwas mehr Abstand
+  int tile_w = 92;
+  int tile_h = 92;
+  int gap_x = 12;
+  int gap_y = 12;
+  int start_x = (SCREEN_W - (tile_w * 3 + gap_x * 2)) / 2;
+  int start_y = HEADER_HOEHE + 12;
+
+  hauptmenu_kacheln[0] = { start_x, start_y, tile_w, tile_h, FARBE_MENU_TEMPERATUREN, "Temperaturen", 1 };
+  hauptmenu_kacheln[1] = { start_x + (tile_w + gap_x), start_y, tile_w, tile_h, FARBE_MENU_WETTER, "Wetter", 2 };
+  hauptmenu_kacheln[2] = { start_x + (tile_w + gap_x) * 2, start_y, tile_w, tile_h, FARBE_MENU_SPIELE, "Spiele", 3 };
+
+  int y2 = start_y + tile_h + gap_y;
+  hauptmenu_kacheln[3] = { start_x, y2, tile_w, tile_h, FARBE_MENU_SCHALTER, "Schalter", 4 };
+  hauptmenu_kacheln[4] = { start_x + (tile_w + gap_x), y2, tile_w, tile_h, FARBE_MENU_EINSTELLUNGEN, "Einstellungen", 7 };
+  hauptmenu_kacheln[5] = { start_x + (tile_w + gap_x) * 2, y2, tile_w, tile_h, FARBE_MENU_PROGRAMME, "Programme", 6 };
+}
+
+// ============================================================================
+//  HAUPTSCHLEIFE
+// ============================================================================
+void loop() {
+  // OTA + Webserver bedienen (nicht blockierend)
+  netzwerk_dienste_tick();
+
+  touch_abfragen();
+
+  unsigned long jetzt = millis();
+  // standby_minuten == 0 → Standby deaktiviert
+  if (standby_minuten > 0) {
+    unsigned long standby_grenze_ms = (unsigned long)standby_minuten * 60UL * 1000UL;
+    if (!standby_aktiv && (jetzt - letzte_touch_zeit > standby_grenze_ms)) {
+      standby_aktiv = true;
+      standby_unteransicht = 0;
+      standby_letzter_wechsel = jetzt;
+      bildschirm_komplett_neu_zeichnen();
+    }
+  }
+
+  if (standby_aktiv) {
+    if (jetzt - standby_letzter_wechsel > STANDBY_WECHSEL_INTERVALL) {
+      standby_unteransicht = (standby_unteransicht + 1) % 4;
+      standby_letzter_wechsel = jetzt;
+      bildschirm_komplett_neu_zeichnen();
+    }
+  }
+
+  if (blink_kachel_index != -1 && (jetzt - blink_start_zeit > BLINK_DAUER_MS)) {
+    blink_kachel_index = -1;
+    bool auf_uebersicht = (view_index == 0) ||
+      (view_index == 3 && spiel_aktiv == SPIEL_KEINS) ||
+      (view_index == 6 && prog_aktiv == PROG_KEINS) ||
+      (view_index == 7 && einst_aktiv == EINST_KEINS);
+    if (auf_uebersicht) {
+      bildschirm_komplett_neu_zeichnen();
+    }
+  }
+
+  if (view_index == 1 && !standby_aktiv) {
+    temperaturseite_periodisch_aktualisieren();
+  }
+  if (view_index == 2 && !standby_aktiv) {
+    wetterseite_periodisch_aktualisieren();
+  }
+
+  header_uhrzeit_aktualisieren();
+  standby_uhr_aktualisieren();
+
+  if (!standby_aktiv && view_index == 3 && spiel_aktiv != SPIEL_KEINS) {
+    if (spiel_aktiv == SPIEL_SNAKE) {
+      snake_schritt_ausfuehren();
+    } else if (spiel_aktiv == SPIEL_PIPE_MANIA) {
+      rohr_bauphase_pruefen();
+      rohr_fliessphase_ausfuehren();
+    } else if (spiel_aktiv == SPIEL_TYCOON) {
+      tycoon_verkauf_tick_ausfuehren();
+    } else if (spiel_aktiv == SPIEL_MEMORY) {
+      memory_tick_ausfuehren();
+    } else if (spiel_aktiv == SPIEL_AIR_HOCKEY) {
+      hockey_tick_ausfuehren();
+    } else if (spiel_aktiv == SPIEL_TETRIS) {
+      tetris_tick_ausfuehren();
+    } else if (spiel_aktiv == SPIEL_BREAKOUT) {
+      breakout_tick_ausfuehren();
+    } else if (spiel_aktiv == SPIEL_TICTACTOE) {
+      tictactoe_tick_ausfuehren();
+    }
+  }
+
+  if (!standby_aktiv && view_index == 4) {
+    schalterseite_blink_zuruecksetzen();
+  }
+
+  if (!standby_aktiv && view_index == 6 && prog_aktiv != PROG_KEINS) {
+    if (prog_aktiv == PROG_STOPPUHR) {
+      stoppuhr_tick_ausfuehren();
+    } else if (prog_aktiv == PROG_TIMER) {
+      timer_tick_ausfuehren();
+    } else if (prog_aktiv == PROG_WUERFEL) {
+      wuerfel_tick_ausfuehren();
+    }
+  }
+
+  if (view_index == 6 && prog_aktiv == PROG_PAINT) {
+    delay(12);
+  } else {
+    delay(30);
+  }
+}
+
+// ============================================================================
+//  TOUCH ABFRAGEN
+//  Liest den XPT2046 aus, rechnet die rohen Werte auf Bildschirmkoordinaten
+//  um (inklusive Drehung, passend zu tft.setRotation(1)) und leitet die
+//  Beruehrung an die jeweils aktive Seite weiter.
+// ============================================================================
+void touch_abfragen() {
+  if (!touchscreen.touched()) {
+    if (view_index == 6 && prog_aktiv == PROG_PAINT) {
+      paint_strich_ende();
+    }
+    touch_gerade_gedrueckt = false;
+    touch_wurde_losgelassen = true;
+    return;
+  }
+
+  // Sonderfall Air Hockey: der Schlaeger soll dem Finger folgen, solange er
+  // gehalten wird - dafuer NICHT auf die uebliche Einzelklick-Entprellung
+  // warten, sondern bei jeder Beruehrung sofort reagieren
+  if (view_index == 3 && spiel_aktiv == SPIEL_AIR_HOCKEY) {
+    TS_Point hockey_punkt = touchscreen.getPoint();
+    touch_x = map(hockey_punkt.x, TOUCH_ROH_X_MIN, TOUCH_ROH_X_MAX, 0, SCREEN_W);
+    touch_y = map(hockey_punkt.y, TOUCH_ROH_Y_MIN, TOUCH_ROH_Y_MAX, 0, SCREEN_H);
+    touch_x = constrain(touch_x, 0, SCREEN_W - 1);
+    touch_y = constrain(touch_y, 0, SCREEN_H - 1);
+    letzte_touch_zeit = millis();
+
+    if (touch_y >= 0 && touch_y <= HEADER_HOEHE &&
+        touch_x >= SCREEN_W - 60 && touch_x <= SCREEN_W - 30) {
+      if (!touch_wurde_losgelassen) return;
+      touch_wurde_losgelassen = false;
+      hockey_spiel_verlassen();
+      spiel_aktiv = SPIEL_KEINS;
+      view_index = 0;
+      bildschirm_komplett_neu_zeichnen();
+      return;
+    }
+
+    hockey_touch_halten();
+    return;
+  }
+
+  // Breakout: Schlaeger folgt dem Finger waehrend des Spiels (halten)
+  if (view_index == 3 && spiel_aktiv == SPIEL_BREAKOUT) {
+    TS_Point bo_punkt = touchscreen.getPoint();
+    touch_x = map(bo_punkt.x, TOUCH_ROH_X_MIN, TOUCH_ROH_X_MAX, 0, SCREEN_W);
+    touch_y = map(bo_punkt.y, TOUCH_ROH_Y_MIN, TOUCH_ROH_Y_MAX, 0, SCREEN_H);
+    touch_x = constrain(touch_x, 0, SCREEN_W - 1);
+    touch_y = constrain(touch_y, 0, SCREEN_H - 1);
+    letzte_touch_zeit = millis();
+
+    // Home-Button (rechts oben)
+    if (touch_y >= 0 && touch_y <= HEADER_HOEHE &&
+        touch_x >= SCREEN_W - 36 && touch_x <= SCREEN_W - 2) {
+      if (!touch_wurde_losgelassen) return;
+      touch_wurde_losgelassen = false;
+      breakout_spiel_verlassen();
+      spiel_aktiv = SPIEL_KEINS;
+      view_index = 0;
+      bildschirm_komplett_neu_zeichnen();
+      return;
+    }
+
+    breakout_touch_halten();
+    return;
+  }
+
+  // Paint: Strich folgen, solange der Finger gehalten wird
+  if (view_index == 6 && prog_aktiv == PROG_PAINT) {
+    TS_Point paint_punkt = touchscreen.getPoint();
+    touch_x = map(paint_punkt.x, TOUCH_ROH_X_MIN, TOUCH_ROH_X_MAX, 0, SCREEN_W);
+    touch_y = map(paint_punkt.y, TOUCH_ROH_Y_MIN, TOUCH_ROH_Y_MAX, 0, SCREEN_H);
+    touch_x = constrain(touch_x, 0, SCREEN_W - 1);
+    touch_y = constrain(touch_y, 0, SCREEN_H - 1);
+    letzte_touch_zeit = millis();
+
+    if (touch_y >= 0 && touch_y <= HEADER_HOEHE &&
+        touch_x >= SCREEN_W - 60 && touch_x <= SCREEN_W - 30) {
+      if (!touch_wurde_losgelassen) return;
+      touch_wurde_losgelassen = false;
+      paint_verlassen();
+      prog_aktiv = PROG_KEINS;
+      view_index = 0;
+      bildschirm_komplett_neu_zeichnen();
+      return;
+    }
+
+    paint_touch_halten();
+    return;
+  }
+
+  // Erst reagieren, wenn der Finger zwischendurch losgelassen wurde
+  // (verhindert, dass ein einzelner Druck als viele Klicks gezaehlt wird)
+  if (!touch_wurde_losgelassen) {
+    return;
+  }
+  touch_wurde_losgelassen = false;
+
+  TS_Point punkt = touchscreen.getPoint();
+  touch_roh_x = punkt.x;
+  touch_roh_y = punkt.y;
+
+  // Rohwerte auf Bildschirmaufloesung abbilden. Die Achsen sind beim
+  // XPT2046 gegenueber dem Display oft vertauscht/gespiegelt - falls die
+  // Touch-Position nicht zum Antippen passt, hier X/Y tauschen oder
+  // map()-Richtung umdrehen.
+  touch_x = map(punkt.x, TOUCH_ROH_X_MIN, TOUCH_ROH_X_MAX, 0, SCREEN_W);
+  touch_y = map(punkt.y, TOUCH_ROH_Y_MIN, TOUCH_ROH_Y_MAX, 0, SCREEN_H);
+  touch_x = constrain(touch_x, 0, SCREEN_W - 1);
+  touch_y = constrain(touch_y, 0, SCREEN_H - 1);
+  touch_gerade_gedrueckt = true;
+  letzte_touch_zeit = millis();
+
+  if (standby_aktiv) {
+    standby_aktiv = false;
+    bildschirm_komplett_neu_zeichnen();
+    touch_gerade_gedrueckt = false;
+    return;
+  }
+
+  if (touch_y >= 0 && touch_y <= HEADER_HOEHE) {
+    // Home-Button rechts (x ab SCREEN_W-34)
+    if (touch_x >= SCREEN_W - 36 && touch_x <= SCREEN_W - 2) {
+      if (view_index == 3 && spiel_aktiv != SPIEL_KEINS) {
+        if (spiel_aktiv == SPIEL_SNAKE) {
+          snake_spiel_verlassen();
+        } else if (spiel_aktiv == SPIEL_PIPE_MANIA) {
+          rohr_spiel_verlassen();
+        } else if (spiel_aktiv == SPIEL_TYCOON) {
+          tycoon_spiel_verlassen();
+        } else if (spiel_aktiv == SPIEL_SUDOKU) {
+          sudoku_spiel_verlassen();
+        } else if (spiel_aktiv == SPIEL_MEMORY) {
+          memory_spiel_verlassen();
+        } else if (spiel_aktiv == SPIEL_VIER_GEWINNT) {
+          vier_spiel_verlassen();
+        } else if (spiel_aktiv == SPIEL_TETRIS) {
+          tetris_spiel_verlassen();
+        } else if (spiel_aktiv == SPIEL_BREAKOUT) {
+          breakout_spiel_verlassen();
+        } else if (spiel_aktiv == SPIEL_TICTACTOE) {
+          tictactoe_spiel_verlassen();
+        }
+        // SPIEL_AIR_HOCKEY wird bereits oben im Sonderfall behandelt
+        spiel_aktiv = SPIEL_KEINS;
+      }
+      if (view_index == 6 && prog_aktiv != PROG_KEINS) {
+        programm_aktiv_verlassen();
+      }
+      if (view_index == 7 && einst_aktiv != EINST_KEINS) {
+        einst_aktiv = EINST_KEINS;
+        bildschirm_komplett_neu_zeichnen();
+        touch_gerade_gedrueckt = false;
+        return;
+      }
+      // SD-Seite: zurück zu Einstellungen, falls von dort geöffnet
+      if (view_index == 5 && sd_parent_view != 0) {
+        view_index = sd_parent_view;
+        sd_parent_view = 0;
+        einst_aktiv = EINST_KEINS;
+        bildschirm_komplett_neu_zeichnen();
+        touch_gerade_gedrueckt = false;
+        return;
+      }
+      view_index = 0;
+      einst_aktiv = EINST_KEINS;
+      sd_parent_view = 0;
+      bildschirm_komplett_neu_zeichnen();
+      touch_gerade_gedrueckt = false;
+      return;
+    }
+  }
+
+  if (view_index == 0) {
+    for (int i = 0; i < 6; i++) {
+      MenuKachel &k = hauptmenu_kacheln[i];
+      if (touch_x >= k.x && touch_x <= k.x + k.breite &&
+          touch_y >= k.y && touch_y <= k.y + k.hoehe) {
+        blink_kachel_index = i;
+        blink_start_zeit = millis();
+        kachel_rahmen_zeichnen(k.x, k.y, k.breite, k.hoehe, FARBE_RAHMEN_AKTIV);
+        if (k.ziel_view != -1) {
+          view_index = k.ziel_view;
+          bildschirm_komplett_neu_zeichnen();
+        }
+        touch_gerade_gedrueckt = false;
+        return;
+      }
+    }
+  } else if (view_index == 3) {
+    if (spiel_aktiv == SPIEL_KEINS) {
+      spieleseite_touch_behandeln();
+      if (spiel_aktiv == SPIEL_SNAKE) {
+        snake_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_PIPE_MANIA) {
+        rohr_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_TYCOON) {
+        tycoon_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_SUDOKU) {
+        sudoku_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_MEMORY) {
+        memory_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_VIER_GEWINNT) {
+        vier_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_AIR_HOCKEY) {
+        hockey_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_TETRIS) {
+        tetris_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_BREAKOUT) {
+        breakout_spiel_starten();
+      } else if (spiel_aktiv == SPIEL_TICTACTOE) {
+        tictactoe_spiel_starten();
+      }
+    } else if (spiel_aktiv == SPIEL_SNAKE) {
+      snake_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_PIPE_MANIA) {
+      rohr_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_TYCOON) {
+      tycoon_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_SUDOKU) {
+      sudoku_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_MEMORY) {
+      memory_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_VIER_GEWINNT) {
+      vier_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_AIR_HOCKEY) {
+      hockey_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_TETRIS) {
+      tetris_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_BREAKOUT) {
+      breakout_touch_behandeln();
+    } else if (spiel_aktiv == SPIEL_TICTACTOE) {
+      tictactoe_touch_behandeln();
+    }
+  } else if (view_index == 4) {
+    schalterseite_touch_behandeln();
+  } else if (view_index == 5) {
+    sdseite_touch_behandeln();
+  } else if (view_index == 7) {
+    if (einst_aktiv == EINST_KEINS) {
+      einstellungen_touch_behandeln();
+    } else if (einst_aktiv == EINST_STANDBY) {
+      einst_standby_touch_behandeln();
+    } else if (einst_aktiv == EINST_UHRZEIT) {
+      einst_uhrzeit_touch_behandeln();
+    } else if (einst_aktiv == EINST_TOUCH) {
+      einst_touch_touch_behandeln();
+    } else if (einst_aktiv == EINST_HIGHSCORES) {
+      einst_highscores_touch_behandeln();
+    } else if (einst_aktiv == EINST_DISPLAY) {
+      einst_display_touch_behandeln();
+    } else if (einst_aktiv == EINST_TEMP) {
+      einst_temp_touch_behandeln();
+    } else if (einst_aktiv == EINST_BOOT) {
+      einst_boot_touch_behandeln();
+    } else if (einst_aktiv == EINST_LED) {
+      einst_led_touch_behandeln();
+    } else if (einst_aktiv == EINST_FEEDBACK) {
+      einst_feedback_touch_behandeln();
+    }
+  } else if (view_index == 6) {
+    if (prog_aktiv == PROG_KEINS) {
+      programme_touch_behandeln();
+      if (prog_aktiv == PROG_PAINT) {
+        paint_starten();
+      } else if (prog_aktiv == PROG_RECHNER) {
+        rechner_starten();
+      } else if (prog_aktiv == PROG_STOPPUHR) {
+        stoppuhr_starten();
+      } else if (prog_aktiv == PROG_TIMER) {
+        timer_starten();
+      } else if (prog_aktiv == PROG_DATEIEN) {
+        dateien_starten();
+      } else if (prog_aktiv == PROG_WUERFEL) {
+        wuerfel_starten();
+      } else if (prog_aktiv == PROG_LAMPE) {
+        lampe_starten();
+      } else if (prog_aktiv == PROG_INFO) {
+        info_starten();
+      } else if (prog_aktiv == PROG_NETZWERK) {
+        netzwerk_starten();
+      } else if (prog_aktiv == PROG_WLED) {
+        wled_starten();
+      } else if (prog_aktiv == PROG_SD) {
+        // SD-Seite weiter ueber view_index 5 (bestehende Logik)
+        prog_aktiv = PROG_KEINS;
+        view_index = 5;
+        bildschirm_komplett_neu_zeichnen();
+      }
+    } else if (prog_aktiv == PROG_RECHNER) {
+      rechner_touch_behandeln();
+    } else if (prog_aktiv == PROG_STOPPUHR) {
+      stoppuhr_touch_behandeln();
+    } else if (prog_aktiv == PROG_TIMER) {
+      timer_touch_behandeln();
+    } else if (prog_aktiv == PROG_DATEIEN) {
+      dateien_touch_behandeln();
+    } else if (prog_aktiv == PROG_WUERFEL) {
+      wuerfel_touch_behandeln();
+    } else if (prog_aktiv == PROG_LAMPE) {
+      lampe_touch_behandeln();
+    } else if (prog_aktiv == PROG_NETZWERK) {
+      netzwerk_touch_behandeln();
+    } else if (prog_aktiv == PROG_WLED) {
+      wled_touch_behandeln();
+    }
+  }
+
+  touch_gerade_gedrueckt = false;
+}
+
+// ============================================================================
+//  BILDSCHIRM KOMPLETT NEU ZEICHNEN
+// ============================================================================
+void bildschirm_komplett_neu_zeichnen() {
+  tft.fillScreen(FARBE_HINTERGRUND);
+
+  if (standby_aktiv) {
+    // 0=Uhr+Datum, 1=Wetter Bilk, 2=3-Tage, 3=Temperaturen
+    if (standby_unteransicht == 0) {
+      standby_grosse_uhr_zeichnen();
+    } else if (standby_unteransicht == 1) {
+      standby_wetter_bilk_zeichnen();
+    } else if (standby_unteransicht == 2) {
+      standby_wetter_vorschau_zeichnen();
+    } else {
+      standby_temperatur_zeichnen();
+    }
+    return;
+  }
+
+  header_zeichnen();
+
+  if (view_index == 0) {
+    hauptmenu_zeichnen();
+  } else if (view_index == 1) {
+    temperaturseite_zeichnen();
+  } else if (view_index == 2) {
+    wetterseite_zeichnen();
+  } else if (view_index == 3) {
+    if (spiel_aktiv == SPIEL_KEINS) {
+      spieleseite_zeichnen();
+    } else if (spiel_aktiv == SPIEL_SNAKE) {
+      snake_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_PIPE_MANIA) {
+      rohr_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_TYCOON) {
+      tycoon_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_SUDOKU) {
+      sudoku_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_MEMORY) {
+      memory_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_VIER_GEWINNT) {
+      vier_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_AIR_HOCKEY) {
+      hockey_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_TETRIS) {
+      tetris_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_BREAKOUT) {
+      breakout_spiel_starten();
+    } else if (spiel_aktiv == SPIEL_TICTACTOE) {
+      tictactoe_spiel_starten();
+    }
+  } else if (view_index == 4) {
+    schalterseite_zeichnen();
+  } else if (view_index == 5) {
+    sdseite_zeichnen();
+  } else if (view_index == 6) {
+    if (prog_aktiv == PROG_KEINS) {
+      programme_zeichnen();
+    } else if (prog_aktiv == PROG_PAINT) {
+      paint_starten();
+    } else if (prog_aktiv == PROG_RECHNER) {
+      rechner_starten();
+    } else if (prog_aktiv == PROG_STOPPUHR) {
+      stoppuhr_starten();
+    } else if (prog_aktiv == PROG_TIMER) {
+      timer_starten();
+    } else if (prog_aktiv == PROG_DATEIEN) {
+      dateien_starten();
+    } else if (prog_aktiv == PROG_WUERFEL) {
+      wuerfel_starten();
+    } else if (prog_aktiv == PROG_LAMPE) {
+      lampe_starten();
+    } else if (prog_aktiv == PROG_INFO) {
+      info_starten();
+    } else if (prog_aktiv == PROG_NETZWERK) {
+      netzwerk_starten();
+    } else if (prog_aktiv == PROG_WLED) {
+      wled_zeichnen();
+    }
+  } else if (view_index == 7) {
+    if (einst_aktiv == EINST_KEINS) {
+      einstellungen_zeichnen();
+    } else if (einst_aktiv == EINST_STANDBY) {
+      einst_standby_zeichnen();
+    } else if (einst_aktiv == EINST_UHRZEIT) {
+      einst_uhrzeit_zeichnen();
+    } else if (einst_aktiv == EINST_TOUCH) {
+      einst_touch_zeichnen();
+    } else if (einst_aktiv == EINST_HIGHSCORES) {
+      einst_highscores_zeichnen();
+    } else if (einst_aktiv == EINST_DISPLAY) {
+      einst_display_zeichnen();
+    } else if (einst_aktiv == EINST_TEMP) {
+      einst_temp_zeichnen();
+    } else if (einst_aktiv == EINST_BOOT) {
+      einst_boot_zeichnen();
+    } else if (einst_aktiv == EINST_LED) {
+      einst_led_zeichnen();
+    } else if (einst_aktiv == EINST_FEEDBACK) {
+      einst_feedback_zeichnen();
+    }
+  }
+}
+
+// ============================================================================
+//  KOPFLEISTE: Uhrzeit + Status-Icons (WLAN/BT/SD/Akku/OTA) + Home
+//  Icon-Bereich ca. x=78 … x=250, Home rechts.
+// ============================================================================
+
+// Bluetooth-Status: 0=aus, 1=an (spaeter echte BT-Logik)
+int status_bt = 0;
+// Akku-Anzeige 0..4 (0=leer, 1=1/4, 2=1/2, 3=3/4, 4=voll)
+int status_akku = 4;
+
+// Vorwaertsdeklaration (Ambient-Statusleiste)
+static uint16_t header_bg_farbe();
+
+static void icon_wlan(int cx, int cy, bool verbunden, int rssi) {
+  // 3 Boegen + Punkt, Farbe nach Status
+  uint16_t col;
+  uint16_t bg = header_bg_farbe();
+  if (!verbunden) col = tft.color565(120, 60, 60);
+  else if (rssi < -75) col = tft.color565(200, 160, 60);
+  else col = tft.color565(200, 220, 255);
+
+  tft.fillCircle(cx, cy + 5, 1, col);
+  if (verbunden) {
+    // innere / mittlere / aeussere Boegen (vereinfachte Viertelkreise)
+    tft.drawCircle(cx, cy + 5, 3, col);
+    if (rssi >= -75) tft.drawCircle(cx, cy + 5, 5, col);
+    if (rssi >= -60) tft.drawCircle(cx, cy + 5, 7, col);
+    // untere Haelfte abdecken → Bogen-Optik
+    tft.fillRect(cx - 8, cy + 5, 16, 10, bg);
+  } else {
+    tft.drawCircle(cx, cy + 5, 5, col);
+    tft.fillRect(cx - 8, cy + 5, 16, 10, bg);
+    // roter Schraegstrich
+    tft.drawLine(cx - 5, cy - 4, cx + 5, cy + 6, tft.color565(220, 70, 70));
+  }
+}
+
+static void icon_bluetooth(int cx, int cy, bool an) {
+  uint16_t col = an ? tft.color565(100, 160, 255) : tft.color565(90, 90, 100);
+  // stilisiertes BT-Rune: vertikale Linie + Rauten
+  tft.drawLine(cx, cy - 6, cx, cy + 6, col);
+  tft.drawLine(cx, cy - 6, cx + 4, cy - 2, col);
+  tft.drawLine(cx + 4, cy - 2, cx, cy + 1, col);
+  tft.drawLine(cx, cy + 1, cx + 4, cy + 5, col);
+  tft.drawLine(cx + 4, cy + 5, cx, cy + 6, col);
+  tft.drawLine(cx, cy - 2, cx - 3, cy - 5, col);
+  tft.drawLine(cx, cy + 3, cx - 3, cy + 6, col);
+  if (!an) {
+    tft.drawLine(cx - 5, cy - 6, cx + 5, cy + 6, tft.color565(140, 60, 60));
+  }
+}
+
+static void icon_sd(int cx, int cy, bool ok) {
+  uint16_t col = ok ? tft.color565(180, 210, 230) : tft.color565(100, 100, 110);
+  // kleine SD-Karte
+  tft.drawRoundRect(cx - 5, cy - 6, 10, 12, 1, col);
+  tft.drawFastHLine(cx - 3, cy - 4, 6, col);
+  tft.drawFastHLine(cx - 3, cy - 2, 6, col);
+  if (ok) {
+    // gruener Haken
+    tft.drawLine(cx - 2, cy + 2, cx - 0, cy + 4, tft.color565(60, 200, 100));
+    tft.drawLine(cx - 0, cy + 4, cx + 3, cy - 1, tft.color565(60, 200, 100));
+  } else {
+    tft.drawLine(cx - 4, cy - 5, cx + 4, cy + 5, tft.color565(220, 70, 70));
+  }
+}
+
+static void icon_akku(int cx, int cy, int stufe) {
+  // stufe: 0 leer, 1=1/4, 2=1/2, 3=3/4, 4=voll
+  uint16_t rahmen = tft.color565(180, 180, 190);
+  if (stufe <= 0) rahmen = tft.color565(220, 70, 70);
+  else if (stufe == 1) rahmen = tft.color565(220, 140, 50);
+  else if (stufe >= 3) rahmen = tft.color565(60, 200, 100);
+
+  tft.drawRect(cx - 7, cy - 4, 12, 8, rahmen);
+  tft.fillRect(cx + 5, cy - 2, 2, 4, rahmen);  // Pluspol
+
+  int fill_w = 0;
+  if (stufe == 1) fill_w = 2;
+  else if (stufe == 2) fill_w = 5;
+  else if (stufe == 3) fill_w = 7;
+  else if (stufe >= 4) fill_w = 10;
+  if (fill_w > 0) {
+    uint16_t fill = (stufe <= 1) ? tft.color565(220, 120, 40) : tft.color565(50, 180, 90);
+    tft.fillRect(cx - 6, cy - 3, fill_w, 6, fill);
+  }
+}
+
+static void icon_ota(int cx, int cy, bool bereit) {
+  uint16_t col = bereit ? tft.color565(80, 200, 220) : tft.color565(90, 90, 100);
+  // zwei Pfeile im Kreis (vereinfacht)
+  tft.drawCircle(cx, cy, 6, col);
+  // Pfeil oben rechts
+  tft.drawLine(cx - 2, cy - 4, cx + 3, cy - 4, col);
+  tft.drawLine(cx + 3, cy - 4, cx + 1, cy - 6, col);
+  // Pfeil unten links
+  tft.drawLine(cx + 2, cy + 4, cx - 3, cy + 4, col);
+  tft.drawLine(cx - 3, cy + 4, cx - 1, cy + 6, col);
+}
+
+// Home-Icon im gleichen Stil wie die Status-Icons (kleines Haus)
+static void icon_home(int cx, int cy) {
+  uint16_t col = tft.color565(200, 210, 230);
+  // Dach (Dreieck)
+  tft.drawLine(cx,     cy - 6, cx - 6, cy,     col);
+  tft.drawLine(cx,     cy - 6, cx + 6, cy,     col);
+  tft.drawLine(cx - 6, cy,     cx + 6, cy,     col);
+  // Hauskoerper
+  tft.drawRect(cx - 5, cy, 10, 7, col);
+  // Tuer
+  tft.drawFastVLine(cx, cy + 2, 5, col);
+  tft.drawFastVLine(cx + 1, cy + 2, 5, col);
+}
+
+void home_button_zeichnen() {
+  // Bereich rechts freimachen und Haus-Icon zeichnen (kein klobiger Button)
+  const int hb_x = SCREEN_W - 36;
+  tft.fillRect(hb_x, 0, 36, HEADER_HOEHE, header_bg_farbe());
+  icon_home(SCREEN_W - 18, HEADER_HOEHE / 2);
+}
+
+// Hintergrundfarbe der Statusleiste (kann bei Ambient abweichen)
+static uint16_t header_bg_farbe() {
+  // Ambient aktiv + Option „Statusleiste faerben“ → getönter Header
+  extern bool led_ambient;
+  extern bool led_statusleiste_ambient;
+  extern uint8_t led_ambient_r, led_ambient_g, led_ambient_b;
+  if (led_ambient && led_statusleiste_ambient) {
+    // abgedunkelte Ambient-Farbe als Leisten-Hintergrund
+    uint8_t r = (uint8_t)((int)led_ambient_r * 55 / 255);
+    uint8_t g = (uint8_t)((int)led_ambient_g * 55 / 255);
+    uint8_t b = (uint8_t)((int)led_ambient_b * 55 / 255);
+    if (r < 8 && g < 12 && b < 20) return FARBE_HEADER;
+    return tft.color565(r, g, b);
+  }
+  return FARBE_HEADER;
+}
+
+void header_status_icons_zeichnen() {
+  // Bereich zwischen Uhr und Home freimachen
+  // Reihenfolge = LED-Strip Index 0→5: WLAN, BT, SD, Akku, OTA  (LED5=Allgemein ohne Icon)
+  const int icons_x0 = 58;
+  const int icons_x1 = SCREEN_W - 36;
+  uint16_t bg = header_bg_farbe();
+  tft.fillRect(icons_x0, 0, icons_x1 - icons_x0, HEADER_HOEHE, bg);
+
+  bool wlan_ok = (WiFi.status() == WL_CONNECTED);
+  int rssi = wlan_ok ? WiFi.RSSI() : -100;
+  bool sd_ok = sd_stand.mount_ok;
+  bool ota_ok = wlan_ok;  // OTA nur sinnvoll bei WLAN
+  bool bt_an = (status_bt != 0);
+
+  int cy = HEADER_HOEHE / 2;
+  // Gleichmässiger Abstand, Icons bleiben in der Leiste (kein Überlappen)
+  const int gap = 22;
+  int x = icons_x0 + 8;
+
+  icon_wlan(x, cy, wlan_ok, rssi);       x += gap;   // LED 0
+  icon_bluetooth(x, cy, bt_an);          x += gap;   // LED 1
+  icon_sd(x, cy, sd_ok);                 x += gap;   // LED 2
+  icon_akku(x, cy, status_akku);         x += 12;    // LED 3
+  // Prozentzahl neben Akku-Icon (kompakt)
+  {
+    char pct[6];
+    snprintf(pct, sizeof(pct), "%d%%", status_akku_prozent);
+    tft.setTextDatum(ML_DATUM);
+    uint16_t col = (status_akku_prozent <= 20) ? tft.color565(220, 80, 70)
+                 : (status_akku_prozent <= 40) ? tft.color565(220, 160, 60)
+                 : tft.color565(160, 200, 160);
+    tft.setTextColor(col, bg);
+    tft.drawString(pct, x, cy, 1);
+    x += 26;
+  }
+  icon_ota(x, cy, ota_ok);                             // LED 4
+  // LED 5 (Allgemein) hat kein Status-Icon
+}
+
+void header_zeichnen() {
+  uint16_t bg = header_bg_farbe();
+  tft.fillRect(0, 0, SCREEN_W, HEADER_HOEHE, bg);
+
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(FARBE_TEXT, bg);
+  tft.drawString(aktuelle_uhrzeit_als_text(), 4, HEADER_HOEHE / 2, 1);
+
+  header_status_icons_zeichnen();
+  home_button_zeichnen();
+}
+
+// ----------------------------------------------------------------------------
+//  Akku-Messung (GPIO35)
+// ----------------------------------------------------------------------------
+void akku_aktualisieren() {
+  // Mittelwert aus mehreren Samples gegen Rauschen
+  const int N = 8;
+  uint32_t sum = 0;
+  for (int i = 0; i < N; i++) {
+    sum += analogReadMilliVolts(AKKU_ADC_PIN);
+    delay(2);
+  }
+  int mv = (int)(sum / N);
+
+  // Linear auf 0…100 % abbilden
+  int pct;
+  if (mv <= AKKU_MV_LEER) pct = 0;
+  else if (mv >= AKKU_MV_VOLL) pct = 100;
+  else pct = (int)((long)(mv - AKKU_MV_LEER) * 100L / (AKKU_MV_VOLL - AKKU_MV_LEER));
+
+  status_akku_prozent = pct;
+
+  // Stufen fuer Icon: 0 leer, 1=1/4, 2=1/2, 3=3/4, 4=voll
+  if (pct <= 5)       status_akku = 0;
+  else if (pct <= 30) status_akku = 1;
+  else if (pct <= 55) status_akku = 2;
+  else if (pct <= 80) status_akku = 3;
+  else                status_akku = 4;
+
+  // Warnung bei <= 25 % (einmalig, bis wieder > 30 %)
+  if (pct <= 25) {
+    feedback_akku_warn_25();
+  } else if (pct > 30) {
+    feedback_akku_warn_reset();
+  }
+}
+
+unsigned long letzte_uhrzeit_aktualisierung = 0;
+unsigned long letzte_akku_aktualisierung = 0;
+void header_uhrzeit_aktualisieren() {
+  if (standby_aktiv) return;
+  unsigned long jetzt = millis();
+  if (jetzt - letzte_uhrzeit_aktualisierung < 1000) return;
+  letzte_uhrzeit_aktualisierung = jetzt;
+
+  // LED-Status / Ambient-Animation aktualisieren
+  led_aktualisieren();
+
+  // Akku alle 5 s neu messen
+  if (jetzt - letzte_akku_aktualisierung >= 5000) {
+    letzte_akku_aktualisierung = jetzt;
+    akku_aktualisieren();
+  }
+
+  // Uhr links
+  uint16_t hbg = header_bg_farbe();
+  tft.fillRect(0, 0, 58, HEADER_HOEHE, hbg);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(FARBE_TEXT, hbg);
+  tft.drawString(aktuelle_uhrzeit_als_text(), 4, HEADER_HOEHE / 2, 1);
+
+  // Status-Icons alle 1 s mitaktualisieren (WLAN/SD/Akku koennen wechseln)
+  header_status_icons_zeichnen();
+  // Home-Icon mitzeichnen, falls ein Spiel die Kopfzeile ueberschrieben hat
+  home_button_zeichnen();
+}
+
+unsigned long letzte_standby_uhr_aktualisierung = 0;
+void standby_uhr_aktualisieren() {
+  if (!standby_aktiv || standby_unteransicht != 0) return;
+  unsigned long jetzt = millis();
+  if (jetzt - letzte_standby_uhr_aktualisierung < 1000) return;
+  letzte_standby_uhr_aktualisierung = jetzt;
+  standby_grosse_uhr_zeichnen();
+}
+
+// ============================================================================
+//  ZEIT-HILFSFUNKTIONEN (NTP, ueber die interne ESP32-Systemzeit)
+// ============================================================================
+String aktuelle_uhrzeit_als_text() {
+  struct tm zeitinfo;
+  if (!getLocalTime(&zeitinfo, 0)) {
+    return "--:--";
+  }
+  char puffer[6];
+  strftime(puffer, sizeof(puffer), "%H:%M", &zeitinfo);
+  return String(puffer);
+}
+
+String aktuelles_datum_als_text() {
+  struct tm zeitinfo;
+  if (!getLocalTime(&zeitinfo, 0)) {
+    return "--.--.----";
+  }
+  char puffer[11];
+  strftime(puffer, sizeof(puffer), "%d.%m.%Y", &zeitinfo);
+  return String(puffer);
+}
+
+// ============================================================================
+//  GEMEINSAMER KACHEL-STIL (Hauptmenü / Spiele / Programme)
+// ============================================================================
+// Moderne App-Icon-Kachel: starke Rundung, leichter „Glanz“ oben, Symbol + Label
+void menu_kachel_zeichnen(int x, int y, int w, int h, uint16_t farbe, bool aktiv) {
+  const int r = (w < 80) ? 12 : 16;
+  tft.fillRoundRect(x, y, w, h, r, farbe);
+
+  // oberer Glanzstreifen (hellerer Ton – simulierter Verlauf)
+  int gh = h / 3;
+  if (gh > 16) gh = 16;
+  if (gh < 7) gh = 7;
+  // RGB565 → Komponenten aufhellen
+  int R = ((farbe >> 11) & 0x1F);
+  int G = ((farbe >> 5) & 0x3F);
+  int B = (farbe & 0x1F);
+  R = R + (31 - R) / 2;
+  G = G + (63 - G) / 2;
+  B = B + (31 - B) / 2;
+  uint16_t mix = (uint16_t)((R << 11) | (G << 5) | B);
+  tft.fillRoundRect(x + 2, y + 2, w - 4, gh, r - 2, mix);
+
+  // innerer heller Rand + äußerer Rand
+  tft.drawRoundRect(x + 1, y + 1, w - 2, h - 2, r - 1, tft.color565(230, 235, 245));
+  uint16_t rahmen = aktiv ? FARBE_RAHMEN_AKTIV : tft.color565(20, 28, 40);
+  tft.drawRoundRect(x, y, w, h, r, rahmen);
+  if (aktiv) tft.drawRoundRect(x + 2, y + 2, w - 4, h - 4, r - 2, FARBE_RAHMEN_AKTIV);
+}
+
+// Hauptmenü-Symbole (gefüllt, etwas größer)
+static void hauptmenu_symbol_zeichnen(int idx, int cx, int cy, uint16_t col) {
+  switch (idx) {
+    case 0: { // Thermometer
+      tft.fillRoundRect(cx - 4, cy - 14, 8, 18, 3, col);
+      tft.fillCircle(cx, cy + 8, 7, col);
+      tft.fillRoundRect(cx - 1, cy - 10, 2, 14, 1, tft.color565(40, 40, 50));
+      break;
+    }
+    case 1: { // Sonne + Wolke
+      tft.fillCircle(cx - 4, cy - 4, 8, col);
+      for (int i = 0; i < 8; i++) {
+        int dx = (i == 0 || i == 4) ? 0 : (i < 4 ? 11 : -11);
+        int dy = (i == 2 || i == 6) ? 0 : (i < 2 || i > 6 ? -11 : 11);
+        if (i == 1 || i == 3) { dx = 8; dy = (i == 1) ? -8 : 8; }
+        if (i == 5 || i == 7) { dx = -8; dy = (i == 5) ? 8 : -8; }
+        tft.drawLine(cx - 4, cy - 4, cx - 4 + dx, cy - 4 + dy, col);
+      }
+      tft.fillCircle(cx + 6, cy + 6, 7, col);
+      tft.fillCircle(cx - 2, cy + 8, 6, col);
+      break;
+    }
+    case 2: { // Gamepad
+      tft.fillRoundRect(cx - 14, cy - 8, 28, 16, 6, col);
+      tft.fillCircle(cx - 7, cy, 3, tft.color565(30, 30, 40));
+      tft.fillCircle(cx + 6, cy - 2, 2, tft.color565(30, 30, 40));
+      tft.fillCircle(cx + 9, cy + 2, 2, tft.color565(30, 30, 40));
+      break;
+    }
+    case 3: { // Power
+      tft.fillCircle(cx, cy + 1, 10, col);
+      tft.fillCircle(cx, cy + 1, 6, tft.color565(30, 30, 40));
+      tft.fillRect(cx - 2, cy - 12, 4, 10, col);
+      break;
+    }
+    case 4: { // Zahnrad
+      tft.fillCircle(cx, cy, 9, col);
+      for (int a = 0; a < 6; a++) {
+        // grobe Zähne an 6 Positionen
+        int dx = (a == 0) ? 0 : (a == 1) ? 10 : (a == 2) ? 10 : (a == 3) ? 0 : (a == 4) ? -10 : -10;
+        int dy = (a == 0) ? -10 : (a == 1) ? -6 : (a == 2) ? 6 : (a == 3) ? 10 : (a == 4) ? 6 : -6;
+        tft.fillRect(cx + dx - 3, cy + dy - 3, 6, 6, col);
+      }
+      tft.fillCircle(cx, cy, 4, tft.color565(30, 30, 40));
+      break;
+    }
+    case 5: { // App-Raster 2x2
+      for (int r = 0; r < 2; r++)
+        for (int c = 0; c < 2; c++)
+          tft.fillRoundRect(cx - 10 + c * 12, cy - 10 + r * 12, 10, 10, 3, col);
+      break;
+    }
+  }
+}
+
+void hauptmenu_zeichnen() {
+  for (int i = 0; i < 6; i++) {
+    MenuKachel &k = hauptmenu_kacheln[i];
+    bool aktiv = (blink_kachel_index == i);
+    menu_kachel_zeichnen(k.x, k.y, k.breite, k.hoehe, k.farbe, aktiv);
+
+    int cx = k.x + k.breite / 2;
+    int cy = k.y + k.hoehe / 2 - 10;
+    hauptmenu_symbol_zeichnen(i, cx, cy, FARBE_TEXT);
+
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(FARBE_TEXT, k.farbe);
+    tft.drawString(k.name, cx, k.y + k.hoehe - 14, 1);
+  }
+}
+
+void kachel_rahmen_zeichnen(int x, int y, int w, int h, uint16_t farbe) {
+  int r = (w < 80) ? 12 : 16;
+  tft.drawRoundRect(x, y, w, h, r, farbe);
+}
+
+// ============================================================================
+//  STANDBY-ANSICHTEN
+// ============================================================================
+void standby_grosse_uhr_zeichnen() {
+  tft.fillScreen(FARBE_HINTERGRUND);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
+  tft.drawString(aktuelle_uhrzeit_als_text(), SCREEN_W / 2, SCREEN_H / 2 - 28, 7);
+  tft.drawString(aktuelles_datum_als_text(), SCREEN_W / 2, SCREEN_H / 2 + 36, 4);
+  tft.setTextColor(tft.color565(140, 160, 180), FARBE_HINTERGRUND);
+  tft.drawString("Standby", SCREEN_W / 2, SCREEN_H - 16, 1);
+}
+
+void standby_wetter_bilk_zeichnen() {
+  tft.fillScreen(FARBE_HINTERGRUND);
+  wetterseite_details_zeichnen();
+}
+
+void standby_wetter_vorschau_zeichnen() {
+  tft.fillScreen(FARBE_HINTERGRUND);
+  wetterseite_vorschau_zeichnen();
+}
+
+void standby_temperatur_zeichnen() {
+  tft.fillScreen(FARBE_HINTERGRUND);
+  temperaturseite_zeichnen();
+}
+
+// ============================================================================
+//  CONFIG AUF SD  (/config.txt)
+//  Zeilen: key=value  (rot, standby, boot)
+// ============================================================================
+void config_laden() {
+  if (!sd_stand.mount_ok) return;
+  sd_bus_sichern();
+  File f = SD.open("/config.txt", FILE_READ);
+  if (!f) { sd_bus_freigeben(); return; }
+  while (f.available()) {
+    String z = f.readStringUntil('\n');
+    z.trim();
+    if (z.length() < 3) continue;
+    int k = z.indexOf('=');
+    if (k <= 0) continue;
+    String key = z.substring(0, k);
+    String val = z.substring(k + 1);
+    key.trim(); val.trim();
+    if (key == "rot") {
+      int r = val.toInt();
+      if (r == 1 || r == 3) bildschirm_rotation = r;
+    } else if (key == "standby") {
+      standby_minuten = val.toInt();
+      if (standby_minuten < 0) standby_minuten = 0;
+    } else if (key == "boot") {
+      boot_screen_aktiv = (val.toInt() != 0);
+    } else if (key == "boot_mode") {
+      boot_mode = val.toInt();
+      if (boot_mode < 0) boot_mode = 0;
+      if (boot_mode > 1) boot_mode = 1;
+    } else if (key == "boot_idx") {
+      boot_idx = val.toInt();
+      if (boot_idx < 0) boot_idx = 0;
+    } else if (key == "txmin") {
+      TOUCH_ROH_X_MIN = val.toInt();
+    } else if (key == "txmax") {
+      TOUCH_ROH_X_MAX = val.toInt();
+    } else if (key == "tymin") {
+      TOUCH_ROH_Y_MIN = val.toInt();
+    } else if (key == "tymax") {
+      TOUCH_ROH_Y_MAX = val.toInt();
+    } else if (key.startsWith("led_")) {
+      led_config_anwenden(key, val);
+    } else if (key.startsWith("vibe_") || key.startsWith("buzzer_")) {
+      feedback_config_anwenden(key, val);
+    }
+  }
+  f.close();
+  sd_bus_freigeben();
+}
+
+void config_speichern() {
+  if (!sd_stand.mount_ok) return;
+  sd_bus_sichern();
+  File f = SD.open("/config.txt", FILE_WRITE);
+  if (!f) { sd_bus_freigeben(); return; }
+  f.print("rot="); f.println(bildschirm_rotation);
+  f.print("standby="); f.println(standby_minuten);
+  f.print("boot="); f.println(boot_screen_aktiv ? 1 : 0);
+  f.print("boot_mode="); f.println(boot_mode);
+  f.print("boot_idx="); f.println(boot_idx);
+  f.print("txmin="); f.println(TOUCH_ROH_X_MIN);
+  f.print("txmax="); f.println(TOUCH_ROH_X_MAX);
+  f.print("tymin="); f.println(TOUCH_ROH_Y_MIN);
+  f.print("tymax="); f.println(TOUCH_ROH_Y_MAX);
+  led_config_schreiben(f);
+  feedback_config_schreiben(f);
+  f.close();
+  sd_bus_freigeben();
+}

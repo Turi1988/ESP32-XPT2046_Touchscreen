@@ -1,0 +1,9 @@
+# Keine Zugangsdaten, lokale Konfiguration oder Laufzeitstände committen
+**/secrets.h
+**/secrets.h.bak
+**/.theia/
+**/.vscode/
+**/highscores/
+**/*_hs.txt
+**/turino_crash.log
+
