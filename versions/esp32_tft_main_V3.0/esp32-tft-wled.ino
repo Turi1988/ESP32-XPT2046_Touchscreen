@@ -120,7 +120,10 @@ void wled_speichern() {
 //  HTTP → WLED JSON
 // ----------------------------------------------------------------------------
 static bool wled_http_post(const char* ip, const String& body) {
-  if (WiFi.status() != WL_CONNECTED) return false;
+  if (WiFi.status() != WL_CONNECTED) {
+    wled_info_line = "WLAN getrennt";
+    return false;
+  }
   HTTPClient http;
   String url = String("http://") + ip + "/json/state";
   http.setTimeout(2500);
@@ -128,7 +131,10 @@ static bool wled_http_post(const char* ip, const String& body) {
   http.addHeader("Content-Type", "application/json");
   int code = http.POST(body);
   http.end();
-  return (code >= 200 && code < 300);
+  bool ok = (code >= 200 && code < 300);
+  wled_info_line = ok ? (String("Gesendet: HTTP ") + code)
+                      : (String("HTTP Fehler: ") + code);
+  return ok;
 }
 
 static bool wled_http_get_info(const char* ip, String& out) {
@@ -290,8 +296,8 @@ static void wled_steuern_zeichnen() {
     tft.drawString(wled_info_line, SCREEN_W / 2, HEADER_HOEHE + 30, 1);
   }
 
-  int y = HEADER_HOEHE + 46;
-  int btn_h = 26;
+  int y = HEADER_HOEHE + 42;
+  int btn_h = 24;
 
   // An / Aus
   int x = 12;
@@ -324,11 +330,11 @@ static void wled_steuern_zeichnen() {
   wled_btn_add(x + 84, y, 36, btn_h, 13);
 
   // Farben
-  y += 34;
+  y += 28;
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(tft.color565(170, 180, 190), FARBE_HINTERGRUND);
   tft.drawString("Farbe", SCREEN_W / 2, y, 1);
-  y += 14;
+  y += 12;
   struct { uint8_t r,g,b; } cols[] = {
     {255,0,0},{0,255,0},{0,80,255},{255,180,0},{255,0,180},{0,220,200},
     {255,255,255},{255,100,40},{120,0,255},{180,180,40}
@@ -348,23 +354,23 @@ static void wled_steuern_zeichnen() {
   }
 
   // Effekte (WLED fx IDs)
-  y += sw + 10;
+  y += sw + 4;
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(tft.color565(170, 180, 190), FARBE_HINTERGRUND);
   tft.drawString("Effekt", SCREEN_W / 2, y, 1);
-  y += 14;
+  y += 12;
   // id, name
   struct { int id; const char* name; } fxs[] = {
     {0, "Solid"}, {1, "Blink"}, {2, "Breathe"}, {9, "Rainbow"},
     {46, "Fire"}, {67, "Meteor"}, {88, "Plasma"}, {115, "Candle"}
   };
   int fxn = 8;
-  int fw = 72, fh = 22;
+  int fw = 68, fh = 20;
   for (int i = 0; i < fxn; i++) {
     int col = i % 4;
     int row = i / 4;
-    int fx = 8 + col * (fw + 6);
-    int fy = y + row * (fh + 6);
+    int fx = 8 + col * (fw + 8);
+    int fy = y + row * (fh + 4);
     bool akt = (wled_fx == fxs[i].id);
     uint16_t bg = akt ? tft.color565(70, 100, 150) : tft.color565(50, 55, 65);
     tft.fillRoundRect(fx, fy, fw, fh, 4, bg);
@@ -375,17 +381,17 @@ static void wled_steuern_zeichnen() {
   }
 
   // Senden + Zurück
-  y = SCREEN_H - 36;
-  tft.fillRoundRect(12, y, 100, 28, 6, tft.color565(40, 140, 90));
+  y = SCREEN_H - 32;
+  tft.fillRoundRect(12, y, 100, 24, 6, tft.color565(40, 140, 90));
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(FARBE_TEXT, tft.color565(40, 140, 90));
-  tft.drawString("Senden", 62, y + 14, 2);
-  wled_btn_add(12, y, 100, 28, 2);
+  tft.drawString("Senden", 62, y + 12, 2);
+  wled_btn_add(12, y, 100, 24, 2);
 
-  tft.fillRoundRect(SCREEN_W - 112, y, 100, 28, 6, tft.color565(60, 65, 80));
+  tft.fillRoundRect(SCREEN_W - 112, y, 100, 24, 6, tft.color565(60, 65, 80));
   tft.setTextColor(FARBE_TEXT, tft.color565(60, 65, 80));
-  tft.drawString("Liste", SCREEN_W - 62, y + 14, 2);
-  wled_btn_add(SCREEN_W - 112, y, 100, 28, 3);
+  tft.drawString("Liste", SCREEN_W - 62, y + 12, 2);
+  wled_btn_add(SCREEN_W - 112, y, 100, 24, 3);
 }
 
 static void wled_add_zeichnen() {

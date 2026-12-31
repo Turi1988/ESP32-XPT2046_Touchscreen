@@ -17,6 +17,7 @@ Einträge weiter in der Vergangenheit sind aus GitHub-Commits, Dateinamen (V1.1 
 ---
 ## 2026-12-31  (V3.0 – Bugfixes und Web-Upload)
 - WLED-Eingabetastatur registriert alle Buchstaben einschließlich Y, Z und Leerzeichen sowie BS, OK und Abbruch
+- WLED-Steuerseite ordnet Farb- und Effektfelder neu an, damit Senden nicht mehr überlappt; der HTTP-Status wird nach jeder Übertragung angezeigt
 - Beim Öffnen von Spiele, Einstellungen und Programme wird die Zielseite nicht erneut durch den Auswahl-Blinktimer neu gezeichnet
 - OTA-Seite erklärt das benötigte Firmwareformat `.bin`
 - SD-Dateibrowser kann Dateien in den aktuell geöffneten Ordner hochladen und gleichnamige Dateien sicher ersetzen
@@ -406,3 +407,4 @@ Einträge weiter in der Vergangenheit sind aus GitHub-Commits, Dateinamen (V1.1 
 - Repository angelegt
 - Initial-Commit mit Platzhalter-README  
   („ESP32 Projekt zum verbinden eines 2.8 tft 240x320 ili9341 XPT2046_Touchscreen.“)
+
