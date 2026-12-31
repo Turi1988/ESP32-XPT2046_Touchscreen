@@ -1,6 +1,6 @@
 # ESP32 TFT – Versionenübersicht
 
-Dieses Archiv enthält die verfügbaren vollständigen Firmware-Snapshots aus `esp32-tft.zip`. Jeder Stand liegt in einem eigenen, mit dem Hauptsketch benannten Ordner und lässt sich separat in der Arduino-IDE öffnen. Die aktuelle Version **V2.5** ist zusätzlich in den Repository-Stamm übernommen; die Archivkopie bleibt als nachvollziehbarer Snapshot erhalten. Der zuvor im Stamm gezeigte Stand **V1.4** ist bereits hier archiviert.
+Dieses Archiv enthält die verfügbaren vollständigen Firmware-Snapshots aus `esp32-tft.zip` sowie den neu ergänzten Stand V2.9. Jeder Stand liegt in einem eigenen, mit dem Hauptsketch benannten Ordner und lässt sich separat in der Arduino-IDE öffnen. **V2.5** bleibt zusätzlich im Repository-Stamm; V2.9 liegt als vollständiger Archiv-Snapshot unter `versions/`. Der zuvor im Stamm gezeigte Stand **V1.4** ist ebenfalls archiviert.
 
 ## Enthaltene Stände
 
@@ -19,6 +19,7 @@ Dieses Archiv enthält die verfügbaren vollständigen Firmware-Snapshots aus `e
 | V2.3 | `esp32_tft_main_V2.3.ino` | WLED-Integration. |
 | V2.4 | `esp32_tft_main_V2.4.ino` | Web-Oberfläche, SD-Dateibrowser und LED-Layout laut Changelog. |
 | V2.5 | `esp32_tft_main_V2.5.ino` | Neuester Hauptsketch im Archiv; dunkles Oberflächendesign, Icons, Statusleisten-Überarbeitung und robusterer SD-Start. Die mitgelieferte README nennt noch V2.4. |
+| V2.9 | `esp32_tft_main_V2.9.ino` | Einstellbare UI-Themes mit SD-BMPs, Byte-/Transparenzbehandlung für Kachelgrafiken und das Turino-Farmspiel. UI- und Turino-SD-Dateien liegen im Versionsordner unter `sd/`. |
 
 Die Beschreibungen stammen aus Dateinamen, Moduländerungen und den mitgelieferten README-/Changelog-Dateien. V1.2 und V1.3 erscheinen zwar als Ordnernamen im ZIP, enthalten dort aber keinen vollständigen Hauptsketch und werden daher nicht als vollständige Code-Stände aufgeführt.
 
@@ -32,4 +33,4 @@ Beispiel: `versions/esp32_tft_main_V2.5/esp32_tft_main_V2.5.ino`
 
 Dateien namens `secrets.h` aus dem Archiv wurden ausgelassen, da sie echte WLAN-/Home-Assistant-Werte enthalten. Als Vorlage liegt `secrets_example.h` in den jeweiligen Versionen. Kopiere diese lokal zu `secrets.h` und trage dort deine Werte ein. `secrets.h` wird durch die Repository-Regeln ignoriert.
 
-Verschachtelte Backup-Kopien, IDE-Metadaten und Highscore-/Laufzeitdaten wurden nicht als weitere Versionen übernommen. Die Übersicht enthält die 13 eindeutigen vollständigen Hauptsketch-Stände aus dem ZIP.
+Verschachtelte Backup-Kopien, IDE-Metadaten und Highscore-/Laufzeitdaten wurden nicht als weitere Versionen übernommen. Die Übersicht enthält 13 eindeutige vollständige Hauptsketch-Stände aus dem ZIP sowie V2.9.
