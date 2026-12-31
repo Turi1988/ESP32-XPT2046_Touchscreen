@@ -1,6 +1,6 @@
 # ESP32 TFT – Turios Panel (V2.5)
 
-Ein Touchscreen-Projekt für den ESP32: Das Gerät verbindet ein TFT-Menü mit Statusanzeigen, Netzwerkfunktionen, kleinen Spielen und praktischen Werkzeugen. Der zuvor im Hauptverzeichnis gezeigte Stand **V1.4** ist bereits als eigener Snapshot im [Versionsarchiv](versions/README.md) erhalten. Das Hauptverzeichnis enthält jetzt den vollständigen Stand **V2.5**.
+Ein Touchscreen-Projekt für den ESP32: Das Gerät verbindet ein TFT-Menü mit Statusanzeigen, Netzwerkfunktionen, kleinen Spielen und praktischen Werkzeugen. Der zuvor im Hauptverzeichnis gezeigte Stand **V1.4** ist bereits als eigener Snapshot im [Versionsarchiv](versions/README.md) erhalten. Das Hauptverzeichnis enthält den Stand **V2.5**; der neueste vollständige Snapshot **V3.0** liegt im [Versionsarchiv](versions/README.md).
 
 ## Entstehung und Entwicklung
 
@@ -81,3 +81,4 @@ Die Einstellungen und Laufzeitdateien werden auf der SD-Karte abgelegt. Beispiel
 ## Status
 
 Der Stand im Hauptverzeichnis entspricht V2.5 aus dem Versionsarchiv. Das Archiv bewahrt weiterhin auch V1.4 und die weiteren vollständigen Stände. Das Projekt ist auf die oben genannte Hardware und deren Pinbelegung ausgelegt; TFT_eSPI-Pins, Touch-Kalibrierung und ADC-Kalibrierung müssen zur eigenen Platine passen.
+
