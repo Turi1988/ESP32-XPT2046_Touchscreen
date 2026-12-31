@@ -85,6 +85,21 @@ static const char* const UI_STARTLEISTE_DATEI[5] = {
   "startleiste_05_neon_violett_cyan.bmp"
 };
 
+// Die Theme-BMPs wurden mit Magenta als transparenter Matte exportiert.
+// Antialiasing erzeugt am Rand benachbarte Mischfarben, die ebenfalls zur
+// transparenten Außenfläche gehören.
+static bool ui_magenta_kandidat(uint8_t r, uint8_t g, uint8_t b) {
+  return r >= 160 && b >= 160 && g <= 100 && abs((int)r - (int)b) <= 48;
+}
+
+static void ui_chroma_einreihen(uint8_t* status, uint16_t* queue,
+                                size_t index, size_t* ende) {
+  if (status[index] == 1) {
+    status[index] = 2;
+    queue[(*ende)++] = (uint16_t)index;
+  }
+}
+
 static bool ui_bmp_zeichnen(const char* pfad, int x0, int y0, int erwartete_w, int erwartete_h) {
   if (!pfad || !sd_stand.mount_ok || erwartete_w < 1 || erwartete_w > 320 ||
       erwartete_h < 1 || erwartete_h > 240) return false;
@@ -114,32 +129,71 @@ static bool ui_bmp_zeichnen(const char* pfad, int x0, int y0, int erwartete_w, i
 
   int stride = (w * 3 + 3) & ~3;
   uint8_t roh[964];
-  uint16_t zeile[320];
   if (stride > (int)sizeof(roh) || !f.seek(data_off)) {
     f.close(); sd_bus_freigeben(); return false;
   }
-  // color565() liefert native uint16_t-Werte. pushImage braucht hier
-  // Byte-Swap, damit RGB565 in der vom Display erwarteten Reihenfolge ankommt.
+  size_t pixel_anzahl = (size_t)w * (size_t)h;
+  if (pixel_anzahl > UINT16_MAX) {
+    f.close(); sd_bus_freigeben(); return false;
+  }
+  uint16_t* pixel = (uint16_t*)malloc(pixel_anzahl * sizeof(uint16_t));
+  uint16_t* queue = (uint16_t*)malloc(pixel_anzahl * sizeof(uint16_t));
+  uint8_t* chroma = (uint8_t*)calloc(pixel_anzahl, sizeof(uint8_t));
+  if (!pixel || !queue || !chroma) {
+    free(pixel); free(queue); free(chroma);
+    f.close(); sd_bus_freigeben(); return false;
+  }
+
   const uint16_t chroma_magenta = tft.color565(255, 0, 255);
-  tft.setSwapBytes(true);
   for (int row = 0; row < h; row++) {
     if (f.read(roh, stride) != (size_t)stride) {
-      tft.setSwapBytes(false);
+      free(pixel); free(queue); free(chroma);
       f.close(); sd_bus_freigeben(); return false;
     }
+    int dy = topdown ? row : (h - 1 - row);
     for (int col = 0; col < w; col++) {
       uint8_t b = roh[col * 3];
       uint8_t g = roh[col * 3 + 1];
       uint8_t r = roh[col * 3 + 2];
-      // Die Theme-BMPs verwenden Magenta als transparenten Außenbereich.
-      zeile[col] = (r == 255 && g == 0 && b == 255)
-                     ? chroma_magenta
-                     : tft.color565(r, g, b);
+      size_t index = (size_t)dy * (size_t)w + (size_t)col;
+      pixel[index] = tft.color565(r, g, b);
+      if (ui_magenta_kandidat(r, g, b)) chroma[index] = 1;
     }
-    int dy = topdown ? row : (h - 1 - row);
-    tft.pushImage(x0, y0 + dy, w, 1, zeile, chroma_magenta);
+  }
+
+  // Nur magentafarbene Pixel, die mit dem Bildrand verbunden sind, werden
+  // entfernt. So verschwinden Antialias-Säume, violette Inhalte bleiben stehen.
+  size_t queue_ende = 0;
+  for (int x = 0; x < w; x++) {
+    ui_chroma_einreihen(chroma, queue, (size_t)x, &queue_ende);
+    ui_chroma_einreihen(chroma, queue, (size_t)(h - 1) * w + x, &queue_ende);
+  }
+  for (int y = 1; y < h - 1; y++) {
+    ui_chroma_einreihen(chroma, queue, (size_t)y * w, &queue_ende);
+    ui_chroma_einreihen(chroma, queue, (size_t)y * w + (w - 1), &queue_ende);
+  }
+  size_t queue_kopf = 0;
+  while (queue_kopf < queue_ende) {
+    size_t index = queue[queue_kopf++];
+    int px = index % (size_t)w;
+    int py = index / (size_t)w;
+    if (px > 0) ui_chroma_einreihen(chroma, queue, index - 1, &queue_ende);
+    if (px + 1 < w) ui_chroma_einreihen(chroma, queue, index + 1, &queue_ende);
+    if (py > 0) ui_chroma_einreihen(chroma, queue, index - w, &queue_ende);
+    if (py + 1 < h) ui_chroma_einreihen(chroma, queue, index + w, &queue_ende);
+  }
+
+  // color565() liefert native uint16_t-Werte. pushImage braucht hier Byte-Swap.
+  tft.setSwapBytes(true);
+  for (int row = 0; row < h; row++) {
+    uint16_t* zeile = pixel + (size_t)row * (size_t)w;
+    for (int col = 0; col < w; col++) {
+      if (chroma[(size_t)row * (size_t)w + (size_t)col] == 2) zeile[col] = chroma_magenta;
+    }
+    tft.pushImage(x0, y0 + row, w, 1, zeile, chroma_magenta);
   }
   tft.setSwapBytes(false);
+  free(pixel); free(queue); free(chroma);
   f.close();
   sd_bus_freigeben();
   return true;

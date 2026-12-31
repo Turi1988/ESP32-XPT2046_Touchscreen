@@ -24,6 +24,7 @@ Einträge weiter in der Vergangenheit sind aus GitHub-Commits, Dateinamen (V1.1 
 - Themen-BMPs für Startleiste und Menü-Kacheln direkt von der SD-Karte geladen
 - Auswahl in `/config.txt` gespeichert und nach Auswahl sofort angewendet
 - Fehlende BMPs fallen auf die bisherige gezeichnete Oberfläche zurück
+- Magenta-Matte und verbundene Antialias-Randpixel werden transparent gezeichnet
 
 ---
 
