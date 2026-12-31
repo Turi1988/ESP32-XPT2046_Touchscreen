@@ -242,7 +242,7 @@ void einstellungen_zeichnen() {
     }
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(FARBE_TEXT);
-    tft.drawString(k.name, cx, k.y + k.hoehe - 10, 1);
+    tft.drawString(k.name, cx, k.y + k.hoehe - 18, 1);
   }
 
   tft.fillRoundRect(einst_reboot_x, einst_reboot_y, einst_reboot_w, einst_reboot_h, 6, FARBE_EINST_GEFAHR);

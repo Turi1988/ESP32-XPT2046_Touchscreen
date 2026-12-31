@@ -448,13 +448,13 @@ void hauptmenu_layout_aufbauen() {
   int start_y = HEADER_HOEHE + (SCREEN_H - HEADER_HOEHE - (tile_h * 2 + gap_y)) / 2;
 
   const int step = tile_w + gap_x;
-  hauptmenu_kacheln[0] = { start_x, start_y, tile_w, tile_h, FARBE_MENU_TEMPERATUREN, "Temperaturen", 1 };
+  hauptmenu_kacheln[0] = { start_x, start_y, tile_w, tile_h, FARBE_MENU_TEMPERATUREN, "Temp.", 1 };
   hauptmenu_kacheln[1] = { start_x + step, start_y, tile_w, tile_h, FARBE_MENU_WETTER, "Wetter", 2 };
   hauptmenu_kacheln[2] = { start_x + step * 2, start_y, tile_w, tile_h, FARBE_MENU_SPIELE, "Spiele", 3 };
   hauptmenu_kacheln[3] = { start_x + step * 3, start_y, tile_w, tile_h, FARBE_MENU_SCHALTER, "Schalter", 4 };
   int y2 = start_y + tile_h + gap_y;
   int bottom_x = start_x + step / 2;
-  hauptmenu_kacheln[4] = { bottom_x, y2, tile_w, tile_h, FARBE_MENU_EINSTELLUNGEN, "Einstellungen", 7 };
+  hauptmenu_kacheln[4] = { bottom_x, y2, tile_w, tile_h, FARBE_MENU_EINSTELLUNGEN, "Einst.", 7 };
   hauptmenu_kacheln[5] = { bottom_x + step, y2, tile_w, tile_h, FARBE_MENU_PROGRAMME, "Programme", 6 };
   hauptmenu_kacheln[6] = { bottom_x + step * 2, y2, tile_w, tile_h, FARBE_KACHEL, "Thermostat", 8 };
 }
@@ -1417,7 +1417,7 @@ void hauptmenu_zeichnen() {
 
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(FARBE_TEXT);
-    tft.drawString(k.name, cx, k.y + k.hoehe - 12, 1);
+    tft.drawString(k.name, cx, k.y + k.hoehe - 18, 1);
   }
 }
 

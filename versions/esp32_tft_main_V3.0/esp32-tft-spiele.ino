@@ -226,7 +226,7 @@ void spieleseite_zeichnen() {
       }
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(FARBE_TEXT);
-      tft.drawString(k.name, cx, k.y + k.hoehe - 12, 1);
+      tft.drawString(k.name, cx, k.y + k.hoehe - 18, 1);
     } else {
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(tft.color565(100, 105, 115));

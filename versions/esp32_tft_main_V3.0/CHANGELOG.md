@@ -16,6 +16,7 @@ Einträge weiter in der Vergangenheit sind aus GitHub-Commits, Dateinamen (V1.1 
 
 ---
 ## 2026-12-31  (V3.0 – Bugfixes und Web-Upload)
+- Kachelnamen im Haupt-, Spiele-, Programme- und Einstellungsmenü weiter in die Kachelinnenseite versetzt; lange Hauptmenü-Namen gekürzt
 - Themes mit Hauptschalter sowie getrennten Schaltern für Statusleiste, Kacheln und Hintergrund; Auswahl wird auf SD gespeichert
 - 24-Bit-BMP-Hintergründe mit 320×218 Pixeln aus `/ui/hintergrundbilder/` für Hauptmenü, Einstellungen, SD, Info und Würfel
 - Einheitliche 68×78-Pixel-Menükacheln; Einstellungen auf zwei Seiten mit 4×2-Raster erweitert
