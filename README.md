@@ -1,84 +1,89 @@
-# ESP32 TFT – Turios Panel (V2.5)
+# TuriOS – ESP32 Touchscreen-Oberfläche (V3.0)
 
-Ein Touchscreen-Projekt für den ESP32: Das Gerät verbindet ein TFT-Menü mit Statusanzeigen, Netzwerkfunktionen, kleinen Spielen und praktischen Werkzeugen. Der zuvor im Hauptverzeichnis gezeigte Stand **V1.4** ist bereits als eigener Snapshot im [Versionsarchiv](versions/README.md) erhalten. Das Hauptverzeichnis enthält den Stand **V2.5**; der neueste vollständige Snapshot **V3.0** liegt im [Versionsarchiv](versions/README.md).
+TuriOS ist eine Touch-Oberfläche für einen ESP32 mit 2,8-Zoll-ILI9341-TFT (240×320 Pixel, im Querformat 320×240) und resistivem XPT2046-Touch. Dieser README beschreibt den neuesten vollständigen Stand **V3.0**. Der Snapshot mit Sketch und SD-Dateien liegt unter [`versions/esp32_tft_main_V3.0/`](versions/esp32_tft_main_V3.0/). Der ältere Sketch im Repository-Stamm ist weiterhin V2.5.
 
-## Entstehung und Entwicklung
+## Was seit V2.5 hinzugekommen ist
 
-Das Projekt begann als kompakter ESP32-Aufbau mit einem 2,8-Zoll-TFT und resistivem XPT2046-Touch. Aus ersten Seiten für Temperatur, Wetter, Schalter und Spiele entwickelte sich schrittweise ein mehrteiliges Bedienpanel. Die Firmware wurde um SD-Speicherung, Netzwerkanbindung, Spiele und Programme, LED-Steuerung und eine Browseroberfläche ergänzt.
+- **V2.6 – Thermostat:** Wohnzimmer und Schlafzimmer mit Home-Assistant-Anbindung, Solltemperatur, Heizmodus und Fensterstatus.
+- **V2.7 – Turino:** Farmspiel mit einer größeren Welt und folgender Kamera, Feldern, Pflanzen, Brunnen und Gießkanne, Tieren, Laden, Versandkiste, Hausausbau, Energie und SD-Spielstand.
+- **V2.8 – Icons:** zusätzliche SD-Icons für Menüs und Programme.
+- **V2.9 – UI-Themes:** Auswahl von `dark`, `silber`, `blau`, `neon_gruen` und `neon_violett_cyan`. Die Kachel- und Startleisten-BMPs werden von SD geladen und die Auswahl wird gespeichert.
+- **V3.0 – Bedienung und Webserver:** WLED-Namen-Eingabe mit vollständigen Tasten und funktionsfähigen Aktionsknöpfen; korrigiertes Layout der WLED-Steuerseite mit HTTP-Rückmeldung; kein doppeltes Neuzeichnen beim Öffnen der Spiele-, Einstellungen- und Programmeseiten; OTA-Hinweis zum benötigten `.bin`-Format; Upload neuer oder ersetzender Dateien direkt im SD-Dateibrowser.
 
-Die Archivordner bewahren die verfügbaren vollständigen Firmware-Stände aus dem bereitgestellten ZIP. Die Übersicht und die Lücken im gelieferten Versionsverlauf stehen unter [versions/README.md](versions/README.md); ausführliche Änderungsnotizen gibt es in [CHANGELOG.md](CHANGELOG.md).
+Eine ausführliche Liste steht im [V3.0-Changelog](versions/esp32_tft_main_V3.0/CHANGELOG.md). Die verfügbaren Snapshots sind in der [Versionsübersicht](versions/README.md) aufgeführt.
 
-## Aktueller Stand V2.5
+## Funktionen in V3.0
 
-V2.5 erweitert die Oberfläche um einen einheitlichen dunklen Kachelstil, farbige Icons und eine überarbeitete Statusleiste. Icons können von der SD-Karte geladen werden; wenn keine passende Datei vorhanden ist, zeichnet die Firmware Ersatzsymbole. Der SD-Kartenstart wurde robuster gestaltet.
-
-### Funktionen
-
-| Bereich | Funktionen |
+| Bereich | Inhalt |
 | --- | --- |
-| Start und Bedienung | SD-Bootlogos, Hauptmenü mit App-Kacheln, Touch-Bedienung, Standby-Anzeigen für Uhr, Wetter, Drei-Tage-Wetter und Temperaturen |
-| Spiele | Snake, Rohr, Tycoon, Sudoku, Memory, Vier Gewinnt, Air Hockey, Tetris, Breakout und Tic-Tac-Toe |
-| Programme | Paint, Rechner, Stoppuhr, Timer, Dateibrowser, Würfel, Lampe, Info, Netzwerk-Scanner, SD-Kartenansicht und WLED |
-| Netzwerk | WLAN-Verbindung, Home-Assistant-Daten für Temperatur, Wetter und Schalter; Geräteübersicht und lokaler Webserver |
-| Browseroberfläche | Systemstatus unter `/`, Einstellungen unter `/settings`, SD-Dateibrowser unter `/sd`, Downloads unter `/sd/download?path=` und Web-Update unter `/update` |
-| LEDs und Rückmeldung | Sechs RGBW-LEDs für Status, Ambient-Licht, Verläufe und Ereigniseffekte; Vibrationsmotor und Buzzer |
-| Speicherung | Einstellungen, Touch-Kalibrierung, Temperatur-Offsets, WLED-Geräte, Bootlogos, Paint-Dateien und Highscores auf SD |
+| Oberfläche | Hauptmenü, Spiele-, Programme- und Einstellungsseiten, Statusleiste und Touch-Steuerung |
+| Themes | fünf Themes für Kacheln und Startleiste; Auswahl bleibt in `/config.txt` gespeichert |
+| Spiele | Snake, Rohr, Tycoon, Sudoku, Memory, Vier Gewinnt, Air Hockey, Tetris, Breakout, Tic-Tac-Toe und Turino |
+| Programme | Paint, Rechner, Stoppuhr, Timer, Dateien, Würfel, Lampe, Info, Netzwerk-Scanner, SD-Kartenansicht und WLED |
+| Home Assistant | Temperatur, Wetter, Schalter und Thermostate für Wohnzimmer und Schlafzimmer |
+| WLED | Geräte speichern, Ein/Aus, Helligkeit, Farbe und Effekte steuern, optional Ambient-Sync |
+| LEDs und Rückmeldung | sechs RGBW-LEDs für Status, Ambient-Licht und Effekte, Vibrationsmotor und Buzzer |
+| Speicherung | Einstellungen, Touch-Kalibrierung, WLED-Geräte, Bootlogos, Paint-Dateien, Highscores und Turino-Spielstand auf SD |
+| Browser | Status und Einstellungen, SD-Dateien durchsuchen/herunterladen/hochladen und Firmware per Web-OTA aktualisieren |
 
-Die Weboberfläche und Web-OTA sind im lokalen WLAN über die angezeigte IP oder `esp32-tft.local` erreichbar. Arduino-IDE-OTA ist optional und standardmäßig per `USE_ARDUINO_OTA 0` abgeschaltet.
+## V3.0-Sketch und SD-Karte
 
-## Entwicklung seit V1.4
+Öffne in der Arduino-IDE den Ordner `versions/esp32_tft_main_V3.0` und darin `esp32_tft_main_V3.0.ino`. Die weiteren `.ino`-Dateien müssen daneben liegen. Für die vollständigen Themes, Icons, Bootlogos und Turino-Sprites kopiere den Inhalt von `versions/esp32_tft_main_V3.0/sd/` in das Stammverzeichnis der SD-Karte. Die Struktur sieht zum Beispiel so aus:
 
-- **V1.5:** Bootscreen, Logo und Menü erweitert.
-- **V1.6:** Einstellungsmenü und Tetris ergänzt.
-- **V1.7:** Breakout ergänzt.
-- **V1.8:** Tic-Tac-Toe ergänzt.
-- **V2.0:** LED-Steuerung und Beleuchtungsfunktionen.
-- **V2.1:** Vibrations- und Buzzer-Feedback.
-- **V2.2:** zentrale Pin-Konfiguration, Boot-LED-Animation und Spiele-/Ereigniseffekte.
-- **V2.3:** WLED-Anbindung, gespeicherte Einstellungen, LED-Tests und Ambient-Verläufe.
-- **V2.4:** Browseroberfläche, SD-Dateibrowser, LED-Layout und überarbeitete Web-OTA-Steuerung.
-- **V2.5:** dunkles Oberflächendesign, Icons, Statusleisten-Layout und robusterer SD-Start.
+```text
+SD-Karte/
+├── boot/                    Bootlogos
+├── icons/                   Programm- und Spiele-Icons
+├── sprites/turino/          RGB565-Rohsprites für Turino
+└── ui/
+    ├── kachel/              Kachelgrafiken der fünf Themes
+    └── startleiste/         Startleisten der fünf Themes
+```
 
-Die im ZIP fehlenden vollständigen Hauptsketches V1.2 und V1.3 sind nicht als Codeversionen aufgeführt. Die Versionsübersicht unterscheidet verfügbare Dateien von rekonstruierten Änderungsnotizen.
+Laufzeitdateien wie Konfiguration, Highscores und Spielstände werden vom Gerät auf der SD-Karte erstellt.
 
-## Hardware
+## Webserver und Updates
 
-| Bauteil | Vorgesehene Ausführung |
+Im lokalen WLAN ist der Webserver über `http://<IP>/` oder `http://esp32-tft.local/` erreichbar.
+
+| Adresse | Funktion |
 | --- | --- |
-| Mikrocontroller | ESP32, zum Beispiel ESP32-WROOM-32 |
-| Display | 2,8 Zoll, ILI9341, 240 × 320 Pixel; Oberfläche im Querformat mit 320 × 240 Pixel |
-| Touch | Resistiver XPT2046 |
-| Speicher | Micro-SD-Slot am Displaymodul |
-| LED-Streifen | Sechs SK6812 RGBW, Datenleitung GPIO25 |
-| Vibrationsmotor | GPIO26 |
-| Buzzer | GPIO32 |
-| Akkumessung | ADC GPIO35 über Spannungsteiler |
+| `/` | Gerätestatus und Navigation |
+| `/settings` | ausgewählte Geräteeinstellungen ändern |
+| `/sd` | SD-Dateibrowser mit Ordnernavigation, Download und Upload in den geöffneten Ordner; gleiche Dateinamen werden ersetzt |
+| `/update` | Web-OTA für Firmware |
 
-Display, Touch und SD teilen SPI: SCK GPIO18, MOSI GPIO23 und MISO GPIO19. Touch-CS liegt auf GPIO27, SD-CS auf GPIO14. Display-CS, DC und Reset werden in der Konfiguration der TFT_eSPI-Bibliothek festgelegt. Die zentrale Projektdatei für die übrigen GPIOs ist [esp32-tft-pins.ino](esp32-tft-pins.ino).
+Für `/update` braucht man eine **kompilierte ESP32-Firmwaredatei `.bin`**, zum Beispiel `esp32_tft_main_V3.0.ino.bin`. `.ino`-Dateien und ZIP-Archive sind keine OTA-Firmware. Arduino-IDE-OTA über den Netzwerk-Port ist optional und benötigt `USE_ARDUINO_OTA 1`; Web-OTA ist davon unabhängig.
 
-**Akkuschutz:** Einen Li-Ion-Akku niemals direkt an GPIO35 anschließen. Die Zellenspannung kann den ESP32-Eingang beschädigen. Verwende einen Spannungsteiler und passe die ADC-Kalibrierwerte in `esp32-tft-pins.ino` an.
+## Bauen
 
-## Bauen und Starten
+1. ESP32-Board-Support in der Arduino-IDE installieren und das passende Board auswählen.
+2. `TFT_eSPI/User_Setup.h` für das ILI9341-Display und dessen Anschlüsse einrichten.
+3. **TFT_eSPI**, **XPT2046_Touchscreen** und **Adafruit NeoPixel** installieren. PNGdec wird nur für optionales PNG-Bootlogo verwendet.
+4. `secrets_example.h` lokal als `secrets.h` kopieren und WLAN-/Home-Assistant-Werte eintragen. `secrets.h` wird nicht im Repository gespeichert.
+5. Für Web-OTA eine passende Partition wählen, zum Beispiel **Minimal SPIFFS (1.9MB APP with OTA)**.
 
-1. Installiere in der Arduino-IDE den ESP32-Board-Support und wähle das passende ESP32-Board.
-2. Öffne im Hauptverzeichnis `esp32_tft_main_V2.5.ino`. Die zugehörigen `.ino`-Module müssen im selben Verzeichnis liegen.
-3. Richte `TFT_eSPI/User_Setup.h` für dein ILI9341-Display und dessen Display-Pins ein.
-4. Installiere die Bibliotheken **TFT_eSPI**, **XPT2046_Touchscreen** und **Adafruit NeoPixel**. Die übrigen verwendeten ESP32-Bibliotheken gehören zum ESP32-Core. PNGdec wird nur für optionales PNG-Bootlogo benötigt.
-5. Kopiere `secrets_example.h` lokal als `secrets.h` und trage dort WLAN- und Home-Assistant-Werte ein. Die echte `secrets.h` wird ignoriert und gehört nicht ins Repository.
-6. Für Web-OTA eine Partition mit ausreichend Platz für OTA verwenden, zum Beispiel **Minimal SPIFFS (1.9MB APP with OTA)**. ArduinoOTA über die IDE muss zusätzlich per `USE_ARDUINO_OTA 1` aktiviert werden.
+Der Sketch wurde für ein ESP32-Board mit passender TFT_eSPI-Konfiguration entwickelt. Pinbelegung und Kalibrierung können je nach Board abweichen.
 
-Die Einstellungen und Laufzeitdateien werden auf der SD-Karte abgelegt. Beispielordner für Bootlogos und weitere SD-Inhalte sind in den Versionsdateien beziehungsweise den zugehörigen Projektkommentaren beschrieben.
+## Hardware und Pins
 
-## Ordner und Einstiegspunkte
+| Signal | GPIO / Typ |
+| --- | --- |
+| ESP32 | z. B. ESP32-WROOM-32 |
+| TFT | 2,8 Zoll ILI9341, 240×320, SPI; Querformat 320×240 |
+| Touch | XPT2046, resistiv, SPI |
+| SD | Micro-SD-Slot am Displaymodul, SPI |
+| SPI SCK / MOSI / MISO | 18 / 23 / 19 |
+| Touch-CS / SD-CS | 27 / 14 |
+| RGBW-LEDs | sechs SK6812, Daten GPIO25 |
+| Vibration / Buzzer | GPIO26 / GPIO32 |
+| Akku-Messung | ADC GPIO35 über Spannungsteiler |
 
-- `esp32_tft_main_V2.5.ino` – aktueller Hauptsketch im Repository-Stamm.
-- `esp32-tft-*.ino` – Seiten, Spiele, Netzwerk-, LED-, Touch- und SD-Module.
-- `esp32-tft-pins.ino` – zentrale Pinbelegung.
-- `secrets_example.h` – Vorlage für lokale Zugangsdaten.
-- `CHANGELOG.md` – detaillierte Änderungsnotizen.
-- `versions/` – unveränderte, getrennte Versions-Snapshots mit eigener [Übersicht](versions/README.md).
+TFT-CS, DC und Reset werden in `TFT_eSPI/User_Setup.h` festgelegt. Einen Li-Ion-Akku niemals direkt an GPIO35 anschließen; einen Spannungsteiler verwenden und die ADC-Kalibrierung zur eigenen Hardware passend einstellen.
 
-## Status
+## Repository
 
-Der Stand im Hauptverzeichnis entspricht V2.5 aus dem Versionsarchiv. Das Archiv bewahrt weiterhin auch V1.4 und die weiteren vollständigen Stände. Das Projekt ist auf die oben genannte Hardware und deren Pinbelegung ausgelegt; TFT_eSPI-Pins, Touch-Kalibrierung und ADC-Kalibrierung müssen zur eigenen Platine passen.
-
+- [`versions/esp32_tft_main_V3.0/`](versions/esp32_tft_main_V3.0/) – neuester vollständiger Sketch, README, Changelog, Werkzeuge und SD-Assets
+- [`versions/README.md`](versions/README.md) – Übersicht aller archivierten Versionen
+- `CHANGELOG.md` – Änderungsverlauf des Projekts
+- Repository-Stamm – historischer V2.5-Snapshot
