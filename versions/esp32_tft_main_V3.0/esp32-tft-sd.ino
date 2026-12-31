@@ -251,6 +251,7 @@ void sdseite_zeichnen() {
   if (!sd_stand.mount_ok) {
     sd_test_ausfuehren();
   }
+  ui_inhalt_hintergrund_zeichnen();
 
   bool alles_ok = sd_stand.mount_ok && sd_stand.write_ok && sd_stand.read_ok;
   uint16_t statusfarbe = alles_ok ? FARBE_SD_OK : (sd_stand.mount_ok ? FARBE_SD_BTN : FARBE_SD_FEHLER);

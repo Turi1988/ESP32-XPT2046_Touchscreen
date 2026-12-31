@@ -85,6 +85,97 @@ static const char* const UI_STARTLEISTE_DATEI[5] = {
   "startleiste_05_neon_violett_cyan.bmp"
 };
 
+bool ui_hintergrund_soll_anzeigen() {
+  if (!ui_themes_aktiv || !ui_hintergrund_aktiv || standby_aktiv) return false;
+  if (view_index == 0 || view_index == 5 || view_index == 7) return true;
+  return view_index == 6 && (prog_aktiv == PROG_INFO || prog_aktiv == PROG_WUERFEL);
+}
+
+bool ui_hintergrund_bmp_zeichnen() {
+  if (!sd_stand.mount_ok) return false;
+  char pfad[128] = {0};
+  sd_bus_sichern();
+  File dir = SD.open("/ui/hintergrundbilder", FILE_READ);
+  if (!dir || !dir.isDirectory()) {
+    if (dir) dir.close();
+    sd_bus_freigeben();
+    return false;
+  }
+  File eintrag = dir.openNextFile();
+  String theme_datei = String(UI_THEME_NAME[ui_theme]) + ".bmp";
+  theme_datei.toLowerCase();
+  while (eintrag) {
+    if (!eintrag.isDirectory()) {
+      String name = eintrag.name();
+      int slash = name.lastIndexOf('/');
+      if (slash >= 0) name = name.substring(slash + 1);
+      String klein = name;
+      klein.toLowerCase();
+      if (klein.endsWith(".bmp")) {
+        if (pfad[0] == '\0') {
+          snprintf(pfad, sizeof(pfad), "/ui/hintergrundbilder/%s", name.c_str());
+        }
+        if (klein == theme_datei) {
+          snprintf(pfad, sizeof(pfad), "/ui/hintergrundbilder/%s", name.c_str());
+          eintrag.close();
+          break;
+        }
+      }
+    }
+    eintrag.close();
+    eintrag = dir.openNextFile();
+  }
+  dir.close();
+  if (pfad[0] == '\0') { sd_bus_freigeben(); return false; }
+
+  File f = SD.open(pfad, FILE_READ);
+  if (!f) { sd_bus_freigeben(); return false; }
+  uint8_t hdr[54];
+  if (f.read(hdr, sizeof(hdr)) != sizeof(hdr) || hdr[0] != 'B' || hdr[1] != 'M') {
+    f.close(); sd_bus_freigeben(); return false;
+  }
+  uint32_t offset = (uint32_t)hdr[10] | ((uint32_t)hdr[11] << 8) |
+                    ((uint32_t)hdr[12] << 16) | ((uint32_t)hdr[13] << 24);
+  int32_t w = (int32_t)((uint32_t)hdr[18] | ((uint32_t)hdr[19] << 8) |
+                        ((uint32_t)hdr[20] << 16) | ((uint32_t)hdr[21] << 24));
+  int32_t h = (int32_t)((uint32_t)hdr[22] | ((uint32_t)hdr[23] << 8) |
+                        ((uint32_t)hdr[24] << 16) | ((uint32_t)hdr[25] << 24));
+  uint16_t bpp = (uint16_t)hdr[28] | ((uint16_t)hdr[29] << 8);
+  uint32_t comp = (uint32_t)hdr[30] | ((uint32_t)hdr[31] << 8) |
+                  ((uint32_t)hdr[32] << 16) | ((uint32_t)hdr[33] << 24);
+  bool topdown = h < 0;
+  if (topdown) h = -h;
+  const uint32_t stride = 960;  // 320 Pixel * 3 Bytes, zeilenweise gepolstert
+  if (w != 320 || h != 218 || bpp != 24 || comp != 0 ||
+      f.size() < offset + stride * 218UL || !f.seek(offset)) {
+    f.close(); sd_bus_freigeben(); return false;
+  }
+
+  uint8_t roh[960];
+  uint16_t pixel[320];
+  tft.setSwapBytes(true);
+  for (int row = 0; row < 218; row++) {
+    if (f.read(roh, sizeof(roh)) != sizeof(roh)) {
+      tft.setSwapBytes(false);
+      f.close(); sd_bus_freigeben(); return false;
+    }
+    int dy = topdown ? row : (217 - row);
+    for (int x = 0; x < 320; x++) {
+      pixel[x] = tft.color565(roh[x * 3 + 2], roh[x * 3 + 1], roh[x * 3]);
+    }
+    tft.pushImage(0, HEADER_HOEHE + dy, 320, 1, pixel);
+  }
+  tft.setSwapBytes(false);
+  f.close();
+  sd_bus_freigeben();
+  return true;
+}
+
+void ui_inhalt_hintergrund_zeichnen() {
+  if (ui_hintergrund_soll_anzeigen() && ui_hintergrund_bmp_zeichnen()) return;
+  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+}
+
 // Die Theme-BMPs wurden mit Magenta als transparenter Matte exportiert.
 // Antialiasing erzeugt am Rand benachbarte Mischfarben, die ebenfalls zur
 // transparenten Außenfläche gehören.

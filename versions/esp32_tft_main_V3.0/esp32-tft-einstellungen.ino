@@ -3,12 +3,7 @@
 //  EINSTELLUNGEN (view_index == 7)
 //  Eigene Datei: esp32-tft-einstellungen.ino
 //
-//  Uebersicht (3+3+3+2 Kacheln + Reboot):
-//    Standby | Uhrzeit | Touch
-//    Highscores | Display | Temp.
-//    Boot | LED | Feedback
-//    SD-Karte | OTA | Themes
-//    [ Neustart ]
+//  Uebersicht: zwei Seiten mit einheitlichen 68x78-Kacheln (4x2 Raster).
 //
 //  Unterseiten:
 //    - Standby: Timeout 0/5/10/15/30 min
@@ -48,7 +43,7 @@ struct EinstKachel {
   int einst_id;
 };
 
-#define EINST_KACHEL_ANZ 12
+#define EINST_KACHEL_ANZ 8
 EinstKachel einst_kacheln[EINST_KACHEL_ANZ];
 
 static int einst_btn_x[40];
@@ -79,6 +74,7 @@ static int einst_btn_hit() {
 }
 
 static int einst_reboot_x, einst_reboot_y, einst_reboot_w, einst_reboot_h;
+static int einst_seite_x, einst_seite_y, einst_seite_w = 72, einst_seite_h = 18;
 
 static int edit_jahr = 2026, edit_monat = 10, edit_tag = 5;
 static int edit_stunde = 12, edit_minute = 0;
@@ -165,46 +161,44 @@ static int tage_im_monat(int jahr, int monat) {
 }
 
 void einstellungen_layout_aufbauen() {
-  // 3+3+3+1 (SD), kompakt fuer 240px
-  int tile_w = 72;
-  int tile_h = 38;
-  int gap_x = 8;
-  int gap_y = 4;
-  int start_x = (SCREEN_W - (tile_w * 3 + gap_x * 2)) / 2;
-  int start_y = HEADER_HOEHE + 3;
-
-  einst_kacheln[0] = { start_x, start_y, tile_w, tile_h,
-    FARBE_EINST_STANDBY, "Standby", EINST_STANDBY };
-  einst_kacheln[1] = { start_x + tile_w + gap_x, start_y, tile_w, tile_h,
-    FARBE_EINST_UHRZEIT, "Uhrzeit", EINST_UHRZEIT };
-  einst_kacheln[2] = { start_x + 2 * (tile_w + gap_x), start_y, tile_w, tile_h,
-    FARBE_EINST_TOUCH, "Touch", EINST_TOUCH };
-
-  int y2 = start_y + tile_h + gap_y;
-  einst_kacheln[3] = { start_x, y2, tile_w, tile_h,
-    FARBE_EINST_HIGHSCORES, "HS", EINST_HIGHSCORES };
-  einst_kacheln[4] = { start_x + tile_w + gap_x, y2, tile_w, tile_h,
-    FARBE_EINST_DISPLAY, "Display", EINST_DISPLAY };
-  einst_kacheln[5] = { start_x + 2 * (tile_w + gap_x), y2, tile_w, tile_h,
-    FARBE_EINST_TEMP, "Temp.", EINST_TEMP };
-
-  int y3 = y2 + tile_h + gap_y;
-  einst_kacheln[6] = { start_x, y3, tile_w, tile_h,
-    FARBE_EINST_BOOT, "Boot", EINST_BOOT };
-  einst_kacheln[7] = { start_x + tile_w + gap_x, y3, tile_w, tile_h,
-    FARBE_EINST_LED, "LED", EINST_LED };
-  einst_kacheln[8] = { start_x + 2 * (tile_w + gap_x), y3, tile_w, tile_h,
-    FARBE_EINST_FEEDBACK, "Feedback", EINST_FEEDBACK };
-
-  // Reihe 4: SD-Karte + OTA + Themes
-  int y4 = y3 + tile_h + gap_y;
-  einst_kacheln[9] = { start_x, y4, tile_w, tile_h,
-    FARBE_EINST_SD, "SD-Karte", EINST_SD };
-  einst_kacheln[10] = { start_x + tile_w + gap_x, y4, tile_w, tile_h,
-    FARBE_EINST_OTA, "OTA", EINST_OTA };
-  einst_kacheln[11] = { start_x + 2 * (tile_w + gap_x), y4, tile_w, tile_h,
-    FARBE_EINST_OTA, "Themes", EINST_THEMES };
-
+  static const char* const namen[12] = {
+    "Standby", "Uhrzeit", "Touch", "HS", "Display", "Temp.",
+    "Boot", "LED", "Feedback", "SD-Karte", "OTA", "Themes"
+  };
+  static const uint16_t farben[12] = {
+    FARBE_EINST_STANDBY, FARBE_EINST_UHRZEIT, FARBE_EINST_TOUCH,
+    FARBE_EINST_HIGHSCORES, FARBE_EINST_DISPLAY, FARBE_EINST_TEMP,
+    FARBE_EINST_BOOT, FARBE_EINST_LED, FARBE_EINST_FEEDBACK,
+    FARBE_EINST_SD, FARBE_EINST_OTA, FARBE_EINST_OTA
+  };
+  int tile_w = 68, tile_h = 78, gap_x = 8, gap_y = 8;
+  int start_x = (SCREEN_W - (tile_w * 4 + gap_x * 3)) / 2;
+  int start_y = HEADER_HOEHE + 22;
+  for (int i = 0; i < EINST_KACHEL_ANZ; i++) {
+    int item = einstellungen_seite * EINST_KACHEL_ANZ + i;
+    int col, row;
+    if (einstellungen_seite == 1 && item >= 12) {
+      einst_kacheln[i] = { 0, 0, 0, 0, FARBE_EINST_STANDBY, "", EINST_KEINS };
+      continue;
+    }
+    if (einstellungen_seite == 1) {
+      static const uint8_t kompakt_slot[8] = { 1, 2, 5, 6, 0, 0, 0, 0 };
+      int slot = kompakt_slot[i];
+      col = slot % 4;
+      row = slot / 4;
+    } else {
+      col = i % 4;
+      row = i / 4;
+    }
+    int x = start_x + col * (tile_w + gap_x);
+    int y = start_y + row * (tile_h + gap_y);
+    int id = item;
+    einst_kacheln[i] = { x, y, tile_w, tile_h, farben[id], namen[id], id };
+  }
+  einst_seite_w = 72;
+  einst_seite_h = 18;
+  einst_seite_x = (SCREEN_W - einst_seite_w) / 2;
+  einst_seite_y = HEADER_HOEHE + 2;
   einst_reboot_w = 160;
   einst_reboot_h = 22;
   einst_reboot_x = (SCREEN_W - einst_reboot_w) / 2;
@@ -213,8 +207,17 @@ void einstellungen_layout_aufbauen() {
 
 void einstellungen_zeichnen() {
   einstellungen_layout_aufbauen();
+  tft.fillRoundRect(einst_seite_x, einst_seite_y, einst_seite_w, einst_seite_h, 4,
+                    tft.color565(55, 60, 70));
+  tft.drawRoundRect(einst_seite_x, einst_seite_y, einst_seite_w, einst_seite_h, 4, FARBE_RAHMEN);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, tft.color565(55, 60, 70));
+  char page_text[10];
+  snprintf(page_text, sizeof(page_text), "< %d/2 >", einstellungen_seite + 1);
+  tft.drawString(page_text, einst_seite_x + einst_seite_w / 2, einst_seite_y + einst_seite_h / 2, 1);
   for (int i = 0; i < EINST_KACHEL_ANZ; i++) {
     EinstKachel &k = einst_kacheln[i];
+    if (k.einst_id == EINST_KEINS) continue;
     menu_kachel_zeichnen(k.x, k.y, k.breite, k.hoehe, k.farbe, blink_kachel_index == i);
     int cx = k.x + k.breite / 2;
     int cy = k.y + k.hoehe / 2 - 6;
@@ -250,6 +253,13 @@ void einstellungen_zeichnen() {
 }
 
 void einstellungen_touch_behandeln() {
+  if (touch_x >= einst_seite_x && touch_x <= einst_seite_x + einst_seite_w &&
+      touch_y >= einst_seite_y && touch_y <= einst_seite_y + einst_seite_h) {
+    einstellungen_seite = 1 - einstellungen_seite;
+    blink_kachel_index = -1;
+    bildschirm_komplett_neu_zeichnen();
+    return;
+  }
   if (touch_x >= einst_reboot_x && touch_x <= einst_reboot_x + einst_reboot_w &&
       touch_y >= einst_reboot_y && touch_y <= einst_reboot_y + einst_reboot_h) {
     tft.fillScreen(FARBE_HINTERGRUND);
@@ -263,6 +273,7 @@ void einstellungen_touch_behandeln() {
 
   for (int i = 0; i < EINST_KACHEL_ANZ; i++) {
     EinstKachel &k = einst_kacheln[i];
+    if (k.einst_id == EINST_KEINS) continue;
     if (touch_x >= k.x && touch_x <= k.x + k.breite &&
         touch_y >= k.y && touch_y <= k.y + k.hoehe) {
       blink_kachel_index = i;
@@ -293,7 +304,7 @@ void einstellungen_touch_behandeln() {
 
 void einst_standby_zeichnen() {
   einst_btn_clear();
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
@@ -342,7 +353,7 @@ void einst_standby_touch_behandeln() {
 void einst_uhrzeit_zeichnen() {
   if (!uhr_edit_geladen) einst_zeit_aus_system_laden();
   einst_btn_clear();
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
@@ -455,7 +466,7 @@ static const char* kalib_ecken_name[] = {
 
 void einst_touch_zeichnen() {
   einst_btn_clear();
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
@@ -611,7 +622,7 @@ static int einst_hs_loeschen() {
 
 void einst_highscores_zeichnen() {
   einst_btn_clear();
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
@@ -684,7 +695,7 @@ void einst_highscores_touch_behandeln() {
 // ----------------------------------------------------------------------------
 void einst_display_zeichnen() {
   einst_btn_clear();
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
@@ -745,7 +756,7 @@ void einst_display_touch_behandeln() {
 // ----------------------------------------------------------------------------
 void einst_temp_zeichnen() {
   einst_btn_clear();
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
@@ -819,7 +830,7 @@ void einst_temp_touch_behandeln() {
 // ----------------------------------------------------------------------------
 void einst_boot_zeichnen() {
   einst_btn_clear();
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   // Liste aktualisieren (SD)
   boot_logos_scannen();
@@ -964,7 +975,7 @@ void einst_boot_touch_behandeln() {
 // ============================================================================
 void einst_ota_zeichnen() {
   einst_btn_clear();
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
@@ -1071,45 +1082,88 @@ void einst_ota_touch_behandeln() {
   }
 }
 
-// Farbthemen: Die Vorschau zeigt je Theme die vorhandene 72x38-Kachel.
+// Theme-Schalter und Farbthemen-Auswahl.
 void einst_themes_zeichnen() {
   static const char* const namen[5] = {
     "dark", "silber", "blau", "neon_gruen", "neon_violett_cyan"
   };
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
+  einst_btn_clear();
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
-  tft.drawString("Farbthema auswaehlen", SCREEN_W / 2, HEADER_HOEHE + 10, 2);
+  tft.drawString("Oberflaeche", SCREEN_W / 2, HEADER_HOEHE + 7, 2);
 
-  einst_btn_clear();
-  for (int i = 0; i < 5; i++) {
-    int y = 38 + i * 39;
-    uint16_t rand = (ui_theme == i) ? FARBE_RAHMEN_AKTIV : FARBE_RAHMEN;
-    tft.fillRoundRect(12, y, 296, 38, 5, FARBE_HINTERGRUND);
-    tft.drawRoundRect(12, y, 296, 38, 5, rand);
-    if (!ui_kachel_bmp_zeichnen(i, 17, y, 72, 38)) {
-      tft.fillRoundRect(17, y, 72, 38, 5, FARBE_EINST_STANDBY);
-    }
+  static const char* const labels[4] = {
+    "Themes", "Statusleiste", "Kacheln", "Hintergrund"
+  };
+  bool werte[4] = {
+    ui_themes_aktiv,
+    ui_themes_aktiv && ui_statusleiste_theme_aktiv,
+    ui_themes_aktiv && ui_kacheln_theme_aktiv,
+    ui_themes_aktiv && ui_hintergrund_aktiv
+  };
+  for (int i = 0; i < 4; i++) {
+    int y = HEADER_HOEHE + 16 + i * 32;
+    uint16_t karte = tft.color565(25, 32, 44);
+    tft.fillRoundRect(12, y, 296, 27, 5, karte);
+    tft.drawRoundRect(12, y, 296, 27, 5, FARBE_RAHMEN);
     tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
-    tft.drawString(namen[i], 104, y + 19, 1);
-    if (ui_theme == i) {
-      tft.setTextDatum(MR_DATUM);
-      tft.setTextColor(tft.color565(120, 230, 150), FARBE_HINTERGRUND);
-      tft.drawString("Aktiv", 298, y + 19, 1);
-    }
-    einst_btn_add(12, y, 296, 38, 200 + i);
+    tft.setTextColor(FARBE_TEXT, karte);
+    tft.drawString(labels[i], 22, y + 14, 2);
+    uint16_t schalter = werte[i] ? tft.color565(36, 142, 82) : tft.color565(72, 78, 88);
+    tft.fillRoundRect(238, y + 3, 62, 21, 10, schalter);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(FARBE_TEXT, schalter);
+    tft.drawString(werte[i] ? "AN" : "AUS", werte[i] ? 255 : 283, y + 14, 1);
+    tft.fillCircle(werte[i] ? 289 : 249, y + 13, 8, tft.color565(238, 242, 248));
+    einst_btn_add(12, y, 296, 27, 300 + i);
   }
+
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);
+  tft.drawString("Farbthema", SCREEN_W / 2, 174, 1);
+  int y = 184;
+  tft.fillRoundRect(12, y, 44, 32, 5, FARBE_EINST_BTN);
+  tft.fillRoundRect(264, y, 44, 32, 5, FARBE_EINST_BTN);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(FARBE_TEXT, FARBE_EINST_BTN);
+  tft.drawString("<", 34, y + 16, 2);
+  tft.drawString(">", 286, y + 16, 2);
+  uint16_t feld = tft.color565(25, 32, 44);
+  tft.fillRoundRect(62, y, 196, 32, 5, feld);
+  tft.drawRoundRect(62, y, 196, 32, 5, FARBE_RAHMEN_AKTIV);
+  tft.setTextColor(FARBE_TEXT, feld);
+  tft.drawString(namen[ui_theme], SCREEN_W / 2, y + 16, 2);
+  einst_btn_add(12, y, 44, 32, 310);
+  einst_btn_add(264, y, 44, 32, 311);
 }
 
 void einst_themes_touch_behandeln() {
   int id = einst_btn_hit();
-  if (id < 200 || id >= 205) return;
-  int neues_theme = id - 200;
-  if (neues_theme != ui_theme) {
-    ui_theme = neues_theme;
-    config_speichern();
+  bool geaendert = false;
+  if (id == 300) {
+    ui_themes_aktiv = !ui_themes_aktiv;
+    if (ui_themes_aktiv) {
+      ui_statusleiste_theme_aktiv = true;
+      ui_kacheln_theme_aktiv = true;
+      ui_hintergrund_aktiv = true;
+    }
+    geaendert = true;
+  } else if (id == 301 && ui_themes_aktiv) {
+    ui_statusleiste_theme_aktiv = !ui_statusleiste_theme_aktiv;
+    geaendert = true;
+  } else if (id == 302 && ui_themes_aktiv) {
+    ui_kacheln_theme_aktiv = !ui_kacheln_theme_aktiv;
+    geaendert = true;
+  } else if (id == 303 && ui_themes_aktiv) {
+    ui_hintergrund_aktiv = !ui_hintergrund_aktiv;
+    geaendert = true;
+  } else if (id == 310 || id == 311) {
+    ui_theme = (ui_theme + (id == 311 ? 1 : 4)) % 5;
+    geaendert = true;
   }
-  // Neu zeichnen laedt die ausgewaehlte Startleiste und alle Menuekacheln sofort.
+  if (!geaendert) return;
+  config_speichern();
+  // Neu zeichnen wendet die aktivierten Oberflaechenebenen sofort an.
   bildschirm_komplett_neu_zeichnen();
 }

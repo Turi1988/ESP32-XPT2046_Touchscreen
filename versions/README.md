@@ -20,7 +20,7 @@ Dieses Archiv enthält die verfügbaren vollständigen Firmware-Snapshots aus `e
 | V2.4 | `esp32_tft_main_V2.4.ino` | Web-Oberfläche, SD-Dateibrowser und LED-Layout laut Changelog. |
 | V2.5 | `esp32_tft_main_V2.5.ino` | Neuester Hauptsketch im Archiv; dunkles Oberflächendesign, Icons, Statusleisten-Überarbeitung und robusterer SD-Start. Die mitgelieferte README nennt noch V2.4. |
 | V2.9 | `esp32_tft_main_V2.9.ino` | Einstellbare UI-Themes mit SD-BMPs, Byte-/Transparenzbehandlung für Kachelgrafiken und das Turino-Farmspiel. UI- und Turino-SD-Dateien liegen im Versionsordner unter `sd/`. |
-| V3.0 | `esp32_tft_main_V3.0.ino` | WLED-Eingabe-Fix, einmaliges Zeichnen der Menüseiten, OTA-Format-Hinweis und Upload im SD-Dateibrowser. Benötigte SD-Icons, Bootlogos, UI-Themes und Turino-Sprites liegen unter `sd/`. |
+| V3.0 | `esp32_tft_main_V3.0.ino` | WLED-Eingabe- und Layout-Fixes, Upload im SD-Dateibrowser, Theme-Schalter für Statusleiste/Kacheln/Hintergrund, 320×218-BMP-Hintergründe und einheitliche 68×78-Kacheln mit zweitseitigem Einstellungsmenü. SD-Icons, Bootlogos, UI-Themes und Turino-Sprites liegen unter `sd/`. |
 
 Die Beschreibungen stammen aus Dateinamen, Moduländerungen und den mitgelieferten README-/Changelog-Dateien. V1.2 und V1.3 erscheinen zwar als Ordnernamen im ZIP, enthalten dort aber keinen vollständigen Hauptsketch und werden daher nicht als vollständige Code-Stände aufgeführt.
 

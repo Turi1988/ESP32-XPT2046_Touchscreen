@@ -16,6 +16,9 @@ Einträge weiter in der Vergangenheit sind aus GitHub-Commits, Dateinamen (V1.1 
 
 ---
 ## 2026-12-31  (V3.0 – Bugfixes und Web-Upload)
+- Themes mit Hauptschalter sowie getrennten Schaltern für Statusleiste, Kacheln und Hintergrund; Auswahl wird auf SD gespeichert
+- 24-Bit-BMP-Hintergründe mit 320×218 Pixeln aus `/ui/hintergrundbilder/` für Hauptmenü, Einstellungen, SD, Info und Würfel
+- Einheitliche 68×78-Pixel-Menükacheln; Einstellungen auf zwei Seiten mit 4×2-Raster erweitert
 - WLED-Eingabetastatur registriert alle Buchstaben einschließlich Y, Z und Leerzeichen sowie BS, OK und Abbruch
 - WLED-Steuerseite ordnet Farb- und Effektfelder neu an, damit Senden nicht mehr überlappt; der HTTP-Status wird nach jeder Übertragung angezeigt
 - Beim Öffnen von Spiele, Einstellungen und Programme wird die Zielseite nicht erneut durch den Auswahl-Blinktimer neu gezeichnet

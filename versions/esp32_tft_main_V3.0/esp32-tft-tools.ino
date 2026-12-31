@@ -261,7 +261,7 @@ void wuerfel_knoepfe_zeichnen() {
 }
 
 void wuerfel_starten() {
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
   wuerfel_paar_zeichnen();
   wuerfel_knoepfe_zeichnen();
 }
@@ -339,7 +339,7 @@ void lampe_touch_behandeln() {
 //  INFO
 // ----------------------------------------------------------------------------
 void info_starten() {
-  tft.fillRect(0, HEADER_HOEHE, SCREEN_W, SCREEN_H - HEADER_HOEHE, FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
   int y = HEADER_HOEHE + 12;
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(FARBE_TEXT, FARBE_HINTERGRUND);

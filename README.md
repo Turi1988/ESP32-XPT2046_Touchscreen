@@ -8,7 +8,7 @@ TuriOS ist eine Touch-Oberfläche für einen ESP32 mit 2,8-Zoll-ILI9341-TFT (240
 - **V2.7 – Turino:** Farmspiel mit einer größeren Welt und folgender Kamera, Feldern, Pflanzen, Brunnen und Gießkanne, Tieren, Laden, Versandkiste, Hausausbau, Energie und SD-Spielstand.
 - **V2.8 – Icons:** zusätzliche SD-Icons für Menüs und Programme.
 - **V2.9 – UI-Themes:** Auswahl von `dark`, `silber`, `blau`, `neon_gruen` und `neon_violett_cyan`. Die Kachel- und Startleisten-BMPs werden von SD geladen und die Auswahl wird gespeichert.
-- **V3.0 – Bedienung und Webserver:** WLED-Namen-Eingabe mit vollständigen Tasten und funktionsfähigen Aktionsknöpfen; korrigiertes Layout der WLED-Steuerseite mit HTTP-Rückmeldung; kein doppeltes Neuzeichnen beim Öffnen der Spiele-, Einstellungen- und Programmeseiten; OTA-Hinweis zum benötigten `.bin`-Format; Upload neuer oder ersetzender Dateien direkt im SD-Dateibrowser.
+- **V3.0 – Bedienung und Webserver:** WLED-Namen-Eingabe mit vollständigen Tasten und funktionsfähigen Aktionsknöpfen; korrigiertes Layout der WLED-Steuerseite mit HTTP-Rückmeldung; kein doppeltes Neuzeichnen beim Öffnen der Spiele-, Einstellungen- und Programmeseiten; OTA-Hinweis zum benötigten `.bin`-Format; Upload neuer oder ersetzender Dateien direkt im SD-Dateibrowser. Die Themes lassen sich global sowie für Statusleiste, Kacheln und Hintergrund getrennt schalten. Menükacheln sind einheitlich 68×78 Pixel groß; Einstellungen haben deshalb zwei Seiten. 24-Bit-Hintergrund-BMPs (320×218) können aus `/ui/hintergrundbilder/` geladen werden.
 
 Eine ausführliche Liste steht im [V3.0-Changelog](versions/esp32_tft_main_V3.0/CHANGELOG.md). Die verfügbaren Snapshots sind in der [Versionsübersicht](versions/README.md) aufgeführt.
 
@@ -17,7 +17,7 @@ Eine ausführliche Liste steht im [V3.0-Changelog](versions/esp32_tft_main_V3.0/
 | Bereich | Inhalt |
 | --- | --- |
 | Oberfläche | Hauptmenü, Spiele-, Programme- und Einstellungsseiten, Statusleiste und Touch-Steuerung |
-| Themes | fünf Themes für Kacheln und Startleiste; Auswahl bleibt in `/config.txt` gespeichert |
+| Themes | fünf Themes; globaler Schalter und separate Schalter für Statusleiste, Kacheln und Hintergrund; Auswahl bleibt in `/config.txt` gespeichert |
 | Spiele | Snake, Rohr, Tycoon, Sudoku, Memory, Vier Gewinnt, Air Hockey, Tetris, Breakout, Tic-Tac-Toe und Turino |
 | Programme | Paint, Rechner, Stoppuhr, Timer, Dateien, Würfel, Lampe, Info, Netzwerk-Scanner, SD-Kartenansicht und WLED |
 | Home Assistant | Temperatur, Wetter, Schalter und Thermostate für Wohnzimmer und Schlafzimmer |
@@ -37,7 +37,8 @@ SD-Karte/
 ├── sprites/turino/          RGB565-Rohsprites für Turino
 └── ui/
     ├── kachel/              Kachelgrafiken der fünf Themes
-    └── startleiste/         Startleisten der fünf Themes
+    ├── startleiste/         Startleisten der fünf Themes
+    └── hintergrundbilder/   24-Bit-BMP, 320×218 Pixel
 ```
 
 Laufzeitdateien wie Konfiguration, Highscores und Spielstände werden vom Gerät auf der SD-Karte erstellt.

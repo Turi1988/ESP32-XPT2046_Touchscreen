@@ -168,6 +168,9 @@ void sd_bus_sichern();
 bool icon_bmp_zeichnen(const char* name, int cx, int cy);
 bool ui_kachel_bmp_zeichnen(int theme, int x, int y, int w, int h);
 bool ui_startleiste_bmp_zeichnen(int theme);
+bool ui_hintergrund_bmp_zeichnen();
+bool ui_hintergrund_soll_anzeigen();
+void ui_inhalt_hintergrund_zeichnen();
 void config_speichern();
 
 // ============================================================================
@@ -208,7 +211,12 @@ int prog_aktiv = PROG_KEINS;
 int einst_aktiv = EINST_KEINS;
 // Farbthema: 0=dark, 1=silber, 2=blau, 3=neon_gruen, 4=neon_violett_cyan
 int ui_theme = 0;
+bool ui_themes_aktiv = true;
+bool ui_statusleiste_theme_aktiv = true;
+bool ui_kacheln_theme_aktiv = true;
+bool ui_hintergrund_aktiv = true;
 bool header_theme_geladen = false;
+int einstellungen_seite = 0;
 // Wenn SD-Seite (view 5) aus Einstellungen geöffnet wurde → Home zurück dorthin
 int sd_parent_view = 0;
 
@@ -431,26 +439,24 @@ void wlan_und_zeit_einrichten() {
 //  HAUPTMENUE LAYOUT AUFBAUEN
 // ============================================================================
 void hauptmenu_layout_aufbauen() {
-  // 3 Reihen: 3+3+1 (Thermostat unten Mitte)
-  int tile_w = 78;
-  int tile_h = 58;
-  int gap_x = 10;
+  // Einheitliche 68x78-Kacheln wie auf Spiele- und Programmeseiten.
+  int tile_w = 68;
+  int tile_h = 78;
+  int gap_x = 8;
   int gap_y = 8;
-  int start_x = (SCREEN_W - (tile_w * 3 + gap_x * 2)) / 2;
-  int start_y = HEADER_HOEHE + 8;
+  int start_x = (SCREEN_W - (tile_w * 4 + gap_x * 3)) / 2;
+  int start_y = HEADER_HOEHE + (SCREEN_H - HEADER_HOEHE - (tile_h * 2 + gap_y)) / 2;
 
+  const int step = tile_w + gap_x;
   hauptmenu_kacheln[0] = { start_x, start_y, tile_w, tile_h, FARBE_MENU_TEMPERATUREN, "Temperaturen", 1 };
-  hauptmenu_kacheln[1] = { start_x + (tile_w + gap_x), start_y, tile_w, tile_h, FARBE_MENU_WETTER, "Wetter", 2 };
-  hauptmenu_kacheln[2] = { start_x + (tile_w + gap_x) * 2, start_y, tile_w, tile_h, FARBE_MENU_SPIELE, "Spiele", 3 };
-
+  hauptmenu_kacheln[1] = { start_x + step, start_y, tile_w, tile_h, FARBE_MENU_WETTER, "Wetter", 2 };
+  hauptmenu_kacheln[2] = { start_x + step * 2, start_y, tile_w, tile_h, FARBE_MENU_SPIELE, "Spiele", 3 };
+  hauptmenu_kacheln[3] = { start_x + step * 3, start_y, tile_w, tile_h, FARBE_MENU_SCHALTER, "Schalter", 4 };
   int y2 = start_y + tile_h + gap_y;
-  hauptmenu_kacheln[3] = { start_x, y2, tile_w, tile_h, FARBE_MENU_SCHALTER, "Schalter", 4 };
-  hauptmenu_kacheln[4] = { start_x + (tile_w + gap_x), y2, tile_w, tile_h, FARBE_MENU_EINSTELLUNGEN, "Einstellungen", 7 };
-  hauptmenu_kacheln[5] = { start_x + (tile_w + gap_x) * 2, y2, tile_w, tile_h, FARBE_MENU_PROGRAMME, "Programme", 6 };
-
-  int y3 = y2 + tile_h + gap_y;
-  int tx = (SCREEN_W - tile_w) / 2;
-  hauptmenu_kacheln[6] = { tx, y3, tile_w, tile_h, FARBE_KACHEL, "Thermostat", 8 };
+  int bottom_x = start_x + step / 2;
+  hauptmenu_kacheln[4] = { bottom_x, y2, tile_w, tile_h, FARBE_MENU_EINSTELLUNGEN, "Einstellungen", 7 };
+  hauptmenu_kacheln[5] = { bottom_x + step, y2, tile_w, tile_h, FARBE_MENU_PROGRAMME, "Programme", 6 };
+  hauptmenu_kacheln[6] = { bottom_x + step * 2, y2, tile_w, tile_h, FARBE_KACHEL, "Thermostat", 8 };
 }
 
 // ============================================================================
@@ -886,6 +892,7 @@ void touch_abfragen() {
 // ============================================================================
 void bildschirm_komplett_neu_zeichnen() {
   tft.fillScreen(FARBE_HINTERGRUND);
+  ui_inhalt_hintergrund_zeichnen();
 
   if (standby_aktiv) {
     // 0=Uhr+Datum, 1=Wetter Bilk, 2=3-Tage, 3=Temperaturen
@@ -1176,7 +1183,8 @@ void header_status_icons_zeichnen() {
 
 void header_zeichnen() {
   uint16_t bg = header_bg_farbe();
-  header_theme_geladen = ui_startleiste_bmp_zeichnen(ui_theme);
+  header_theme_geladen = ui_themes_aktiv && ui_statusleiste_theme_aktiv &&
+                          ui_startleiste_bmp_zeichnen(ui_theme);
   if (!header_theme_geladen) tft.fillRect(0, 0, SCREEN_W, HEADER_HOEHE, bg);
 
   tft.setTextDatum(ML_DATUM);
@@ -1293,7 +1301,8 @@ void hintergrund_fuellen() {
 }
 
 void menu_kachel_zeichnen(int x, int y, int w, int h, uint16_t farbe, bool aktiv) {
-  if (ui_kachel_bmp_zeichnen(ui_theme, x, y, w, h)) {
+  if (ui_themes_aktiv && ui_kacheln_theme_aktiv &&
+      ui_kachel_bmp_zeichnen(ui_theme, x, y, w, h)) {
     if (aktiv) {
       int rahmen_r = (w < 80) ? 8 : 10;
       if (rahmen_r > h / 3) rahmen_r = h / 3;
@@ -1485,6 +1494,14 @@ void config_laden() {
     } else if (key == "ui_theme") {
       int thema = val.toInt();
       if (thema >= 0 && thema < 5) ui_theme = thema;
+    } else if (key == "ui_themes") {
+      ui_themes_aktiv = (val.toInt() != 0);
+    } else if (key == "ui_statusleiste_theme") {
+      ui_statusleiste_theme_aktiv = (val.toInt() != 0);
+    } else if (key == "ui_kacheln_theme") {
+      ui_kacheln_theme_aktiv = (val.toInt() != 0);
+    } else if (key == "ui_hintergrund") {
+      ui_hintergrund_aktiv = (val.toInt() != 0);
     } else if (key == "txmin") {
       TOUCH_ROH_X_MIN = val.toInt();
     } else if (key == "txmax") {
@@ -1515,6 +1532,10 @@ void config_speichern() {
   f.print("boot_mode="); f.println(boot_mode);
   f.print("boot_idx="); f.println(boot_idx);
   f.print("ui_theme="); f.println(ui_theme);
+  f.print("ui_themes="); f.println(ui_themes_aktiv ? 1 : 0);
+  f.print("ui_statusleiste_theme="); f.println(ui_statusleiste_theme_aktiv ? 1 : 0);
+  f.print("ui_kacheln_theme="); f.println(ui_kacheln_theme_aktiv ? 1 : 0);
+  f.print("ui_hintergrund="); f.println(ui_hintergrund_aktiv ? 1 : 0);
   f.print("txmin="); f.println(TOUCH_ROH_X_MIN);
   f.print("txmax="); f.println(TOUCH_ROH_X_MAX);
   f.print("tymin="); f.println(TOUCH_ROH_Y_MIN);

@@ -7,7 +7,7 @@ Weitere Funktionen liegen in zusätzlichen `.ino`-Dateien im gleichen Ordner (Ar
 
 ## UI-Themes
 
-Unter **Einstellungen → Themes** lassen sich `dark`, `silber`, `blau`, `neon_gruen` und `neon_violett_cyan` auswählen. Die Auswahl wird als `ui_theme` in `/config.txt` gespeichert und sofort auf Startleiste sowie Kacheln in Hauptmenü, Spiele, Programme und Einstellungen angewendet.
+Unter **Einstellungen → Themes** gibt es Schiebeschalter für **Themes**, **Statusleiste**, **Kacheln** und **Hintergrund**. Der Hauptschalter stellt beim Einschalten automatisch alle drei Ebenen an. Statusleiste, Kacheln und Hintergrund lassen sich danach einzeln wieder abschalten. Die Einstellung und die Wahl zwischen `dark`, `silber`, `blau`, `neon_gruen` und `neon_violett_cyan` werden in `/config.txt` gespeichert.
 
 Die SD-Karte benötigt diese Dateien:
 
@@ -22,7 +22,9 @@ Die SD-Karte benötigt diese Dateien:
 /ui/kachel/<theme>_72x38.bmp
 ```
 
-Die BMPs sind unkomprimierte 24-Bit-Dateien. Fehlt ein Bild, zeichnet TuriOS für dieses Element die bisherige Oberfläche.
+Die BMPs sind unkomprimierte 24-Bit-Dateien. Fehlt ein Bild, zeichnet TuriOS für dieses Element die bisherige Oberfläche. Hauptmenü, Spiele, Programme und Einstellungen verwenden nun einheitliche **68×78-Pixel-Kacheln**. Die Einstellungsseite ist dafür in zwei Seiten aufgeteilt.
+
+Hintergrundbilder kommen nach `/ui/hintergrundbilder/`. TuriOS bevorzugt eine Datei mit dem Namen des gewählten Themes (zum Beispiel `dark.bmp`); falls sie fehlt, lädt es die erste BMP-Datei im Ordner. Jedes Bild muss unkomprimiert, 24-Bit und genau **320×218 Pixel** groß sein. Der Hintergrund wird auf dem Hauptmenü, in Einstellungen, in der SD-Kartenansicht sowie in **Programme → Info** und **Programme → Würfel** gezeigt. Die Spiele- und Programmübersichten erhalten keinen Hintergrund.
 
 ---
 
