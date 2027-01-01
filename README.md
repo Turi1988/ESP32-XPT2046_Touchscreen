@@ -1,4 +1,13 @@
-# TuriOS – ESP32 Touchscreen-Oberfläche (V3.0)
+# TuriOS – ESP32 Touchscreen-Oberfläche
+
+## Finale Versionsstände
+
+- [3.0final](versions/3.0final/) enthält den finalen V3.0-Sketch und die zugehörigen SD-Grafiken.
+- [3.1final](versions/3.1final/) enthält den finalen V3.1-Sketch, SD-Grafiken und die Grafikübersicht.
+
+In jedem Ordner liegt der Arduino-Sketch im passenden Unterordner. Den Inhalt von sd/ auf die SD-Karte kopieren. Lokale Zugangsdaten, Konfigurationen und Spielstände sind ausgelassen.
+
+## Bisherige Stände
 
 TuriOS ist eine Touch-Oberfläche für einen ESP32 mit 2,8-Zoll-ILI9341-TFT (240×320 Pixel, im Querformat 320×240) und resistivem XPT2046-Touch. Dieser README beschreibt den neuesten vollständigen Stand **V3.0**. Der Snapshot mit Sketch und SD-Dateien liegt unter [`versions/esp32_tft_main_V3.0/`](versions/esp32_tft_main_V3.0/). Der ältere Sketch im Repository-Stamm ist weiterhin V2.5.
 

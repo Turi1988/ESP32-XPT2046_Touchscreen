@@ -2,6 +2,11 @@
 
 Dieses Archiv enthält die verfügbaren vollständigen Firmware-Snapshots aus `esp32-tft.zip` sowie die ergänzten Stände V2.9 und V3.0. Jeder Stand liegt in einem eigenen, mit dem Hauptsketch benannten Ordner und lässt sich separat in der Arduino-IDE öffnen. **V2.5** bleibt zusätzlich im Repository-Stamm; V2.9 und V3.0 liegen als vollständige Archiv-Snapshots unter `versions/`. Der zuvor im Stamm gezeigte Stand **V1.4** ist ebenfalls archiviert.
 
+## Finale Stände
+
+- [3.0final](3.0final/) mit Sketch und SD-Grafiken
+- [3.1final](3.1final/) mit Sketch, SD-Grafiken und Grafikübersicht
+
 ## Enthaltene Stände
 
 | Stand | Hauptsketch | Überblick |
